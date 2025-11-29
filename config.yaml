@@ -1,0 +1,37 @@
+# Log Monitor Configuration
+
+# Docker source settings
+docker:
+  containers:
+    include: []      # Empty = monitor all containers
+    exclude: []      # Container names/IDs to skip (e.g., ["watchtower", "portainer"])
+
+# Log filtering
+filters:
+  min_level: INFO    # Minimum level: DEBUG, INFO, WARN, ERROR
+  exclude_patterns:  # Regex patterns to exclude
+    - "health.?check"
+    - "heartbeat"
+    - "GET /health"
+
+# Processing settings
+processing:
+  episode:
+    time_gap_minutes: 5        # Start new episode after N minutes gap
+    max_events_per_episode: 100
+  chunking:
+    max_tokens_per_chunk: 6000  # Leave room for prompt overhead
+    overlap_events: 2           # Events to overlap between chunks
+
+# LLM settings
+llm:
+  provider: openai
+  model: gpt-4o-mini
+  temperature: 0.3
+  max_chunk_summary_tokens: 500
+  max_daily_summary_tokens: 2000
+
+# Output settings
+output:
+  directory: ./summaries
+  filename_format: "{date}-homelab-summary.md"
