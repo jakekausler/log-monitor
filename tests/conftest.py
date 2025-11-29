@@ -11,7 +11,8 @@ from log_monitor.config import Config, load_config
 def sample_config(tmp_path: Path) -> Config:
     """Create a sample configuration for testing."""
     config_file = tmp_path / "config.yaml"
-    config_file.write_text("""
+    config_file.write_text(
+        """
 docker:
   containers:
     include: []
@@ -32,7 +33,8 @@ llm:
   temperature: 0.3
 output:
   directory: ./summaries
-""")
+"""
+    )
     env_file = tmp_path / ".env"
     env_file.write_text("OPENAI_API_KEY=sk-test-key-for-testing")
 

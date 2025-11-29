@@ -201,9 +201,7 @@ def load_config(
 
     # Validate API key
     if not api_key:
-        raise ConfigError(
-            "OPENAI_API_KEY is required. Set it in .env file or environment."
-        )
+        raise ConfigError("OPENAI_API_KEY is required. Set it in .env file or environment.")
 
     # Build config
     config = _build_config(data, api_key)

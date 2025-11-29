@@ -1,12 +1,10 @@
 """Tests for configuration loading."""
 
-import os
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
-from log_monitor.config import Config, load_config, ConfigError
+from log_monitor.config import ConfigError, load_config
 
 
 class TestConfigLoading:
@@ -15,7 +13,8 @@ class TestConfigLoading:
     def test_load_config_from_yaml(self, tmp_path: Path) -> None:
         """Config loads settings from YAML file."""
         config_file = tmp_path / "config.yaml"
-        config_file.write_text("""
+        config_file.write_text(
+            """
 docker:
   containers:
     include: []
@@ -26,7 +25,8 @@ llm:
   model: gpt-4o
 output:
   directory: ./output
-""")
+"""
+        )
         env_file = tmp_path / ".env"
         env_file.write_text("OPENAI_API_KEY=sk-test-key")
 
