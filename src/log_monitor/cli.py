@@ -71,6 +71,12 @@ def cli() -> None:
     is_flag=True,
     help="Show what would be sent to LLM without making API calls.",
 )
+@click.option(
+    "--episode-limit",
+    type=int,
+    default=None,
+    help="Limit number of episodes to process (for testing).",
+)
 def analyze(
     start: str | None,
     end: str | None,
@@ -79,6 +85,7 @@ def analyze(
     env_path: Path | None,
     verbose: bool,
     dry_run: bool,
+    episode_limit: int | None,
 ) -> None:
     """Analyze Docker logs and generate summary.
 
@@ -162,6 +169,11 @@ def analyze(
         if not episodes:
             click.echo("No episodes with important events found.")
             return
+
+        # Apply episode limit if specified
+        if episode_limit is not None and episode_limit > 0:
+            episodes = episodes[:episode_limit]
+            logger.info("Limited to %d episodes (--episode-limit)", episode_limit)
 
         # Count events in filtered episodes for reporting
         filtered_events = [e for ep in episodes for e in ep.events]
