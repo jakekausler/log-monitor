@@ -7,6 +7,8 @@ from typing import Any
 import yaml
 from dotenv import dotenv_values
 
+from log_monitor.config_resolver import resolve_env_vars
+
 
 class ConfigError(Exception):
     """Configuration error."""
@@ -198,29 +200,64 @@ def load_config(
     Raises:
         ConfigError: If configuration is invalid.
     """
+    import logging
+    logger = logging.getLogger(__name__)
+
     # Determine paths
     if config_path is None:
         config_path = Path("config.yaml")
     if env_path is None:
         env_path = Path(".env")
 
-    # Load environment variables
+    # Load environment variables from .env file
     env_vars = dotenv_values(env_path) if env_path.exists() else {}
-    api_key = env_vars.get("OPENAI_API_KEY", "")
 
-    # Load YAML config
+    # Build combined environment: OS env + .env file (file takes precedence)
+    import os
+    combined_env = dict(os.environ)
+    combined_env.update(env_vars)
+
+    # Load YAML config - fall back to sample if main config doesn't exist
     data: dict[str, Any] = {}
+    actual_config_path = config_path
+
     if config_path.exists():
-        with open(config_path) as f:
+        actual_config_path = config_path
+    else:
+        # Try sample config as fallback
+        sample_path = config_path.with_suffix(".sample.yaml")
+        if not sample_path.exists():
+            sample_path = config_path.parent / "config.sample.yaml"
+
+        if sample_path.exists():
+            logger.warning(
+                "Config file '%s' not found, using sample config '%s'. "
+                "Copy it to create your own config.",
+                config_path,
+                sample_path,
+            )
+            actual_config_path = sample_path
+
+    if actual_config_path.exists():
+        with open(actual_config_path) as f:
             loaded = yaml.safe_load(f)
             if loaded:
                 data = loaded
 
+    # Resolve environment variables in config
+    try:
+        data = resolve_env_vars(data, combined_env)
+    except Exception as e:
+        raise ConfigError(f"Failed to resolve environment variables: {e}")
+
+    # Get API key - check resolved config first, then env
+    api_key = data.get("llm", {}).get("api_key", "") or combined_env.get("OPENAI_API_KEY", "")
+
     # Validate API key
     if not api_key:
-        raise ConfigError("OPENAI_API_KEY is required. Set it in .env file or environment.")
+        raise ConfigError("OPENAI_API_KEY is required. Set it in .env file, environment, or config.yaml.")
 
-    # Build config
+    # Build config (pass api_key explicitly for backward compatibility)
     config = _build_config(data, api_key)
 
     # Validate log level

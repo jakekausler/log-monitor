@@ -105,6 +105,85 @@ class TestDeduplicationConfig:
         assert config.min_occurrences == 5
 
 
+class TestLoadConfigEnvVars:
+    """Tests for environment variable resolution in config loading."""
+
+    def test_resolves_env_vars_in_yaml(self, tmp_path: Path, monkeypatch) -> None:
+        """Environment variables in YAML are resolved."""
+        # Set up env
+        monkeypatch.setenv("TEST_API_KEY", "sk-test-key-123")
+
+        # Create config with env var
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("""
+llm:
+  api_key: "${TEST_API_KEY}"
+  model: "${LLM_MODEL:-gpt-4o-mini}"
+""")
+
+        # Create empty .env (API key comes from env)
+        env_file = tmp_path / ".env"
+        env_file.write_text("")
+
+        config = load_config(config_path=config_file, env_path=env_file)
+
+        assert config.llm.api_key == "sk-test-key-123"
+        assert config.llm.model == "gpt-4o-mini"
+
+    def test_env_file_vars_available_for_substitution(self, tmp_path: Path, monkeypatch) -> None:
+        """Variables from .env file can be used in ${} syntax."""
+        # Clear any existing env var
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+        # Create .env with API key
+        env_file = tmp_path / ".env"
+        env_file.write_text("OPENAI_API_KEY=sk-from-env-file\nCUSTOM_MODEL=gpt-4")
+
+        # Create config using env vars
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("""
+llm:
+  api_key: "${OPENAI_API_KEY}"
+  model: "${CUSTOM_MODEL}"
+""")
+
+        config = load_config(config_path=config_file, env_path=env_file)
+
+        assert config.llm.api_key == "sk-from-env-file"
+        assert config.llm.model == "gpt-4"
+
+
+class TestSampleConfigFallback:
+    """Tests for sample config fallback behavior."""
+
+    def test_falls_back_to_sample_config(self, tmp_path: Path, monkeypatch, caplog) -> None:
+        """Uses config.sample.yaml when config.yaml doesn't exist."""
+        import logging
+        caplog.set_level(logging.WARNING)
+
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+
+        # Create only sample config
+        sample_config = tmp_path / "config.sample.yaml"
+        sample_config.write_text("""
+llm:
+  model: gpt-4o-mini
+""")
+
+        # No config.yaml exists
+        config_path = tmp_path / "config.yaml"
+        env_file = tmp_path / ".env"
+        env_file.write_text("")
+
+        # Change to tmp_path so relative paths work
+        monkeypatch.chdir(tmp_path)
+
+        config = load_config(config_path=config_path, env_path=env_file)
+
+        assert config.llm.model == "gpt-4o-mini"
+        assert "config.sample.yaml" in caplog.text or "sample" in caplog.text.lower()
+
+
 class TestConfigValidation:
     """Test configuration validation."""
 
