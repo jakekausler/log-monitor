@@ -1,6 +1,5 @@
 """Tests for log parsing and multi-line reconstruction."""
 
-
 import pytest
 
 from log_monitor.processing.parser import LogParser
