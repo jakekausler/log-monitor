@@ -49,6 +49,32 @@ class FilesConfig:
 
 
 @dataclass
+class JournaldConfig:
+    """Journald source configuration."""
+
+    enabled: bool = False
+    units: list[str] = field(default_factory=list)  # systemd units to monitor
+    priority: str = "warning"  # minimum priority
+
+
+@dataclass
+class SyslogSourceConfig:
+    """Configuration for a syslog-based source."""
+
+    enabled: bool = False
+
+
+@dataclass
+class SystemLogsConfig:
+    """System logs configuration."""
+
+    journald: JournaldConfig = field(default_factory=JournaldConfig)
+    auth: SyslogSourceConfig = field(default_factory=SyslogSourceConfig)
+    cron: SyslogSourceConfig = field(default_factory=SyslogSourceConfig)
+    kernel: SyslogSourceConfig = field(default_factory=SyslogSourceConfig)
+
+
+@dataclass
 class FiltersConfig:
     """Log filtering configuration."""
 
@@ -118,6 +144,7 @@ class Config:
 
     docker: DockerConfig = field(default_factory=DockerConfig)
     files: FilesConfig = field(default_factory=FilesConfig)
+    system_logs: SystemLogsConfig = field(default_factory=SystemLogsConfig)
     filters: FiltersConfig = field(default_factory=FiltersConfig)
     processing: ProcessingConfig = field(default_factory=ProcessingConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
@@ -161,6 +188,27 @@ def _build_config(data: dict[str, Any], api_key: str) -> Config:
     files = FilesConfig(
         enabled=files_data.get("enabled", False),
         sources=file_sources,
+    )
+
+    # System logs config
+    syslog_data = data.get("system_logs", {})
+    journald_data = syslog_data.get("journald", {})
+    journald = JournaldConfig(
+        enabled=journald_data.get("enabled", False),
+        units=journald_data.get("units", []),
+        priority=journald_data.get("priority", "warning"),
+    )
+    auth_data = syslog_data.get("auth", {})
+    auth = SyslogSourceConfig(enabled=auth_data.get("enabled", False))
+    cron_data = syslog_data.get("cron", {})
+    cron = SyslogSourceConfig(enabled=cron_data.get("enabled", False))
+    kernel_data = syslog_data.get("kernel", {})
+    kernel = SyslogSourceConfig(enabled=kernel_data.get("enabled", False))
+    system_logs = SystemLogsConfig(
+        journald=journald,
+        auth=auth,
+        cron=cron,
+        kernel=kernel,
     )
 
     # Filters config
@@ -212,6 +260,7 @@ def _build_config(data: dict[str, Any], api_key: str) -> Config:
     return Config(
         docker=docker,
         files=files,
+        system_logs=system_logs,
         filters=filters,
         processing=processing,
         llm=llm,

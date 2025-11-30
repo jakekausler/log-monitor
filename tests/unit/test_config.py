@@ -280,3 +280,74 @@ files:
         assert config.files.sources[0].exclude == ["*access*"]
         assert config.files.sources[1].name == "app-logs"
         assert config.files.sources[1].exclude == []
+
+
+class TestSystemLogsConfig:
+    """Tests for system logs configuration."""
+
+    def test_system_logs_default_disabled(self, tmp_path, monkeypatch):
+        """System logs are disabled by default."""
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("llm:\n  api_key: ${OPENAI_API_KEY}")
+        env_file = tmp_path / ".env"
+        env_file.write_text("")
+
+        config = load_config(config_path=config_file, env_path=env_file)
+
+        assert config.system_logs.journald.enabled is False
+        assert config.system_logs.auth.enabled is False
+        assert config.system_logs.cron.enabled is False
+        assert config.system_logs.kernel.enabled is False
+
+    def test_system_logs_journald_config(self, tmp_path, monkeypatch):
+        """Journald config parses correctly."""
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("""
+llm:
+  api_key: ${OPENAI_API_KEY}
+system_logs:
+  journald:
+    enabled: true
+    units:
+      - nginx
+      - docker
+      - ssh
+    priority: warning
+""")
+        env_file = tmp_path / ".env"
+        env_file.write_text("")
+
+        config = load_config(config_path=config_file, env_path=env_file)
+
+        assert config.system_logs.journald.enabled is True
+        assert config.system_logs.journald.units == ["nginx", "docker", "ssh"]
+        assert config.system_logs.journald.priority == "warning"
+
+    def test_system_logs_individual_sources(self, tmp_path, monkeypatch):
+        """Individual system log sources can be enabled."""
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("""
+llm:
+  api_key: ${OPENAI_API_KEY}
+system_logs:
+  auth:
+    enabled: true
+  cron:
+    enabled: true
+  kernel:
+    enabled: false
+""")
+        env_file = tmp_path / ".env"
+        env_file.write_text("")
+
+        config = load_config(config_path=config_file, env_path=env_file)
+
+        assert config.system_logs.auth.enabled is True
+        assert config.system_logs.cron.enabled is True
+        assert config.system_logs.kernel.enabled is False
