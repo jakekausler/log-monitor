@@ -118,10 +118,37 @@ processing:
 
 ### Changing Output Format
 
-Output logic is in `src/log_monitor/output/markdown.py`:
+The tool supports two output formats:
+
+#### Markdown (default)
+Human-readable report with emoji section headers. Output logic in `src/log_monitor/output/markdown.py`:
 - `_build_header()`: Metadata at top of report
 - `_build_footer()`: Generation info at bottom
 - Main content comes from LLM
+
+#### JSON
+Machine-readable structured output for automation. Output logic in `src/log_monitor/output/json.py`:
+- Structured format with metadata and LLM-generated sections
+- Includes report_date, time_window, containers_monitored, total_events
+- LLM sections: summary, top_incidents, warnings, notable_recoveries, patterns, investigation_suggestions
+
+**CLI Usage:**
+```bash
+# Use markdown format (default)
+log-monitor analyze --format markdown
+
+# Use JSON format
+log-monitor analyze --format json
+```
+
+**Configuration:**
+Set default format in `config.yaml`:
+```yaml
+output:
+  format: json  # or "markdown"
+```
+
+CLI `--format` option overrides config file setting.
 
 ## Testing
 

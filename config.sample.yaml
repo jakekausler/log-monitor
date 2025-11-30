@@ -84,3 +84,4 @@ llm:
 output:
   directory: ./summaries
   filename_format: "{date}-homelab-summary.md"
+  format: markdown  # "markdown" or "json"
