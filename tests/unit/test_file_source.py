@@ -81,3 +81,31 @@ class TestFileLogSource:
         containers = source.list_containers()
 
         assert containers == ["app", "nginx"]
+
+    def test_exclude_patterns_filter_files(self, log_dir):
+        """Exclude patterns filter out matching files."""
+        # Create multiple log files
+        now = datetime.now(UTC)
+        (log_dir / "app.log").write_text(f"{now.isoformat()} INFO App log\n")
+        (log_dir / "access.log").write_text(f"{now.isoformat()} INFO Access log\n")
+        (log_dir / "error.log").write_text(f"{now.isoformat()} ERROR Error log\n")
+
+        config = FilesConfig(
+            enabled=True,
+            sources=[FileSourceEntry(
+                name="logs",
+                path=str(log_dir / "*.log"),
+                exclude=["access*"],
+            )],
+        )
+        source = FileLogSource(config)
+
+        start = now - timedelta(hours=1)
+        end = now + timedelta(hours=1)
+        logs = source.fetch_logs(start, end)
+
+        # Should not include access.log
+        assert len(logs) == 2
+        assert not any("Access log" in log[1] for log in logs)
+        assert any("App log" in log[1] for log in logs)
+        assert any("Error log" in log[1] for log in logs)
