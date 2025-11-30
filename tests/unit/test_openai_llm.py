@@ -54,3 +54,25 @@ class TestOpenAIClientJsonOutput:
 
         assert isinstance(result, dict)
         assert "summary" in result
+
+
+class TestSourceLinkingPrompts:
+    """Tests for source linking enforcement in prompts."""
+
+    def test_chunk_prompt_emphasizes_container_field(self):
+        """Chunk system prompt requires container field."""
+        from log_monitor.llm.openai import CHUNK_SYSTEM_PROMPT
+
+        assert "container" in CHUNK_SYSTEM_PROMPT.lower()
+        # Should mention it's required/important
+        assert any(word in CHUNK_SYSTEM_PROMPT.lower() for word in ["must", "required", "always", "important"])
+
+    def test_daily_prompt_emphasizes_source_linking(self):
+        """Daily prompts emphasize source linking."""
+        from log_monitor.llm.openai import DAILY_SYSTEM_PROMPT, DAILY_JSON_SYSTEM_PROMPT
+
+        # Markdown prompt should mention source prefixing
+        assert "source" in DAILY_SYSTEM_PROMPT.lower() or "container" in DAILY_SYSTEM_PROMPT.lower()
+
+        # JSON prompt should require container field
+        assert "container" in DAILY_JSON_SYSTEM_PROMPT.lower()

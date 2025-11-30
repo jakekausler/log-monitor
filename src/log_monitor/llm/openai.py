@@ -25,12 +25,14 @@ Focus on:
 - Patterns and correlations
 - Actionable insights
 
+IMPORTANT: Every incident, warning, and success MUST include the 'container' field with the exact source name from the logs. This is required for traceability.
+
 Respond with valid JSON in this exact format:
 {
     "summary": "Brief overview of events",
-    "incidents": [{"type": "error|failure|crash", "message": "description", "container": "name"}],
-    "warnings": [{"type": "warning|degradation", "message": "description", "container": "name"}],
-    "notable_successes": [{"type": "recovery|success", "message": "description", "container": "name"}]
+    "incidents": [{"type": "error|failure|crash", "message": "description", "container": "source_name"}],
+    "warnings": [{"type": "warning|degradation", "message": "description", "container": "source_name"}],
+    "notable_successes": [{"type": "recovery|success", "message": "description", "container": "source_name"}]
 }"""
 
 DAILY_SYSTEM_PROMPT = """You are a senior SRE creating a daily intelligence report for a homelab.
@@ -44,6 +46,8 @@ Include these sections:
 - 📈 **Patterns & Trends**: Recurring themes or correlations
 - 🧠 **Investigation Suggestions**: What to look into
 - 🟢 **Overall System Health**: Brief assessment
+
+IMPORTANT: Always prefix each finding with its source in brackets, e.g., "[nginx] Connection refused". This links issues to their source container/service.
 
 Be concise and actionable. Focus on what needs attention."""
 
