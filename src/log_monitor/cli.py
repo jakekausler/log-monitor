@@ -12,6 +12,9 @@ from log_monitor.llm.openai import OpenAIClient
 from log_monitor.output.markdown import MarkdownWriter
 from log_monitor.processing import Chunker, EpisodeBuilder, EpisodeDeduplicator, LogFilter, LogParser
 from log_monitor.sources.docker import DockerLogSource
+from log_monitor.sources.file import FileLogSource
+from log_monitor.sources.journald import JournaldLogSource
+from log_monitor.sources.syslog import SyslogFileSource
 from log_monitor.summarizer import Summarizer
 
 
@@ -139,7 +142,6 @@ def analyze(
             logger.info("Analyzing containers: %s", container_list)
 
         # Initialize components
-        source = DockerLogSource(config.docker)
         parser = LogParser()
         log_filter = LogFilter(config.filters)
         episode_builder = EpisodeBuilder(config.processing.episode)
@@ -148,10 +150,44 @@ def analyze(
         summarizer = Summarizer(llm_client)
         writer = MarkdownWriter(config.output)
 
-        # Fetch logs
-        logger.info("Fetching Docker logs...")
-        raw_logs = source.fetch_logs(start_time, end_time)
-        logger.info("Fetched %d raw log lines", len(raw_logs))
+        # Initialize all configured log sources
+        sources = []
+
+        # Docker source
+        docker_source = DockerLogSource(config.docker)
+        sources.append(("docker", docker_source))
+
+        # File sources
+        if config.files.enabled:
+            file_source = FileLogSource(config.files)
+            sources.append(("files", file_source))
+
+        # System log sources
+        if config.system_logs.journald.enabled:
+            journald_source = JournaldLogSource(config.system_logs)
+            sources.append(("journald", journald_source))
+
+        # Syslog file sources (auth, cron, kernel)
+        if any([
+            config.system_logs.auth.enabled,
+            config.system_logs.cron.enabled,
+            config.system_logs.kernel.enabled,
+        ]):
+            syslog_source = SyslogFileSource(config.system_logs)
+            sources.append(("syslog", syslog_source))
+
+        # Fetch from all sources
+        logger.info("Fetching logs from %d sources...", len(sources))
+        raw_logs: list[tuple[str, str]] = []
+        for source_name, source in sources:
+            try:
+                source_logs = source.fetch_logs(start_time, end_time)
+                logger.info("Fetched %d lines from %s", len(source_logs), source_name)
+                raw_logs.extend(source_logs)
+            except Exception as e:
+                logger.warning("Failed to fetch from %s: %s", source_name, e)
+
+        logger.info("Fetched %d total raw log lines", len(raw_logs))
 
         if not raw_logs:
             click.echo("No logs found for the specified time window.")

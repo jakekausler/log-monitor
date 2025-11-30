@@ -8,6 +8,30 @@ docker:
     include: []      # Empty = monitor all containers
     exclude: []      # Container names/IDs to skip (e.g., ["watchtower", "portainer"])
 
+# File log sources
+files:
+  enabled: false
+  sources:
+    # - name: nginx-logs
+    #   path: "/var/log/nginx/*.log"
+    #   exclude:
+    #     - "*access*"
+    # - name: app-logs
+    #   path: "/var/log/myapp/**/*.log"
+
+# System log sources
+system_logs:
+  journald:
+    enabled: false
+    units: []          # systemd units to monitor, e.g., ["nginx", "docker", "ssh"]
+    priority: warning  # minimum priority: emerg, alert, crit, err, warning, notice, info, debug
+  auth:
+    enabled: false     # /var/log/auth.log or /var/log/secure
+  cron:
+    enabled: false     # /var/log/cron
+  kernel:
+    enabled: false     # /var/log/kern.log
+
 # Log filtering
 filters:
   min_level: WARN    # Minimum level: DEBUG, INFO, WARN, ERROR

@@ -5,11 +5,11 @@ This document provides context for AI assistants working on this codebase.
 ## Project Overview
 
 Log Monitor is a CLI tool that:
-1. Fetches Docker container logs for a time window
+1. Fetches logs from multiple sources (Docker, files, journald, syslog) for a time window
 2. Parses and reconstructs multi-line events (stack traces, JSON)
 3. Filters noise and groups events into episodes
 4. Uses OpenAI to generate intelligent summaries
-5. Outputs markdown reports
+5. Outputs markdown or JSON reports
 
 ## Architecture
 
@@ -21,7 +21,10 @@ src/log_monitor/
 ├── summarizer.py    # Orchestrates LLM summarization
 ├── sources/         # Log source adapters
 │   ├── base.py      # Abstract LogSource interface
-│   └── docker.py    # Docker implementation
+│   ├── docker.py    # Docker container logs
+│   ├── file.py      # File/folder logs with glob patterns
+│   ├── journald.py  # Systemd journal logs
+│   └── syslog.py    # Syslog files (auth, cron, kernel)
 ├── processing/      # Log processing pipeline
 │   ├── parser.py    # Multi-line reconstruction
 │   ├── filters.py   # Level and pattern filtering
@@ -32,7 +35,8 @@ src/log_monitor/
 │   ├── base.py      # Abstract LLMClient interface
 │   └── openai.py    # OpenAI implementation
 └── output/          # Report generation
-    └── markdown.py  # Markdown formatting
+    ├── markdown.py  # Markdown formatting
+    └── json.py      # JSON formatting
 ```
 
 ## Key Design Decisions
@@ -62,6 +66,99 @@ src/log_monitor/
 1. First pass: Summarize each chunk independently (parallel-friendly)
 2. Second pass: Combine chunk summaries into daily report
 
+## Log Sources
+
+Log Monitor supports multiple log sources that can be enabled simultaneously. All sources implement the `LogSource` interface with `fetch_logs()` and `list_containers()` methods.
+
+### Docker Logs
+
+Fetches logs from Docker containers using the Docker SDK.
+
+**Configuration:**
+```yaml
+docker:
+  containers:
+    include: []      # Empty = monitor all containers
+    exclude: []      # Container names to skip
+```
+
+**Implementation:** `src/log_monitor/sources/docker.py`
+
+### File Logs
+
+Reads logs from files matching glob patterns with optional exclude patterns.
+
+**Features:**
+- Supports glob patterns (e.g., `/var/log/nginx/*.log`, `/var/log/**/*.log`)
+- Exclude patterns to filter out unwanted files (e.g., `*access*`)
+- Multiple timestamp format detection
+- Time-based filtering
+
+**Configuration:**
+```yaml
+files:
+  enabled: false
+  sources:
+    - name: nginx-logs
+      path: "/var/log/nginx/*.log"
+      exclude:
+        - "*access*"
+    - name: app-logs
+      path: "/var/log/myapp/**/*.log"
+```
+
+**Implementation:** `src/log_monitor/sources/file.py`
+
+### Systemd Journal (journald)
+
+Fetches logs from systemd journal using `journalctl` command.
+
+**Features:**
+- Filter by systemd units (e.g., nginx, docker, ssh)
+- Priority-based filtering (emerg, alert, crit, err, warning, notice, info, debug)
+- JSON output parsing
+- Automatic timestamp and log level conversion
+
+**Configuration:**
+```yaml
+system_logs:
+  journald:
+    enabled: false
+    units: ["nginx", "docker", "ssh"]
+    priority: warning
+```
+
+**Implementation:** `src/log_monitor/sources/journald.py`
+
+**Note:** Requires systemd and `journalctl` command to be available.
+
+### Syslog Files
+
+Reads traditional Linux syslog files (auth, cron, kernel logs).
+
+**Features:**
+- Automatic distro detection (tries multiple common paths)
+- Syslog timestamp parsing (e.g., "Nov 30 10:00:00")
+- Supports auth.log, cron, and kern.log
+
+**Configuration:**
+```yaml
+system_logs:
+  auth:
+    enabled: false     # /var/log/auth.log or /var/log/secure
+  cron:
+    enabled: false     # /var/log/cron
+  kernel:
+    enabled: false     # /var/log/kern.log
+```
+
+**Implementation:** `src/log_monitor/sources/syslog.py`
+
+**File paths tried:**
+- auth: `/var/log/auth.log`, `/var/log/secure`
+- cron: `/var/log/cron`, `/var/log/cron.log`
+- kernel: `/var/log/kern.log`, `/var/log/dmesg`
+
 ## Common Tasks
 
 ### Adding a New Log Source
@@ -69,7 +166,8 @@ src/log_monitor/
 1. Create `src/log_monitor/sources/newname.py`
 2. Implement `LogSource` interface with `fetch_logs()` and `list_containers()`
 3. Add configuration in `config.py`
-4. Add tests in `tests/unit/test_newname_source.py`
+4. Update `cli.py` to initialize and use the new source
+5. Add tests in `tests/unit/test_newname_source.py`
 
 ### Adding a New LLM Provider
 
@@ -233,7 +331,7 @@ Configuration is loaded in `config.py` and validated on startup.
 ## Future Considerations
 
 Planned but not yet implemented:
-- Additional log sources (journald, Loki, syslog)
+- Additional log sources (Loki, remote syslog, AWS CloudWatch)
 - Additional LLM providers (Anthropic, Ollama)
 - Persistent event storage (SQLite/JSONL)
 - Notification integrations (Slack, Discord)
