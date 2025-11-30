@@ -1,0 +1,16 @@
+2025-11-29T10:00:00.000000000Z INFO Starting application server
+2025-11-29T10:00:01.000000000Z DEBUG Loading configuration from /etc/app/config.yaml
+2025-11-29T10:00:02.000000000Z INFO Server listening on port 8080
+2025-11-29T10:00:05.000000000Z WARN High memory usage detected: 85%
+2025-11-29T10:00:10.000000000Z ERROR Connection to database failed
+  at connectToDatabase (db.js:42)
+  at init (server.js:15)
+  at main (index.js:8)
+2025-11-29T10:00:11.000000000Z INFO Retrying database connection...
+2025-11-29T10:00:12.000000000Z INFO Database connection established
+2025-11-29T10:00:15.000000000Z INFO Received health check request
+2025-11-29T10:00:20.000000000Z DEBUG Processing request id=abc123
+2025-11-29T10:00:21.000000000Z INFO Request completed successfully
+2025-11-29T10:00:30.000000000Z ERROR Timeout waiting for upstream response
+2025-11-29T10:00:31.000000000Z WARN Falling back to cached data
+2025-11-29T10:00:32.000000000Z INFO Response sent with cached data
