@@ -231,3 +231,52 @@ output:
         config = load_config(config_path=config_file, env_path=env_file)
 
         assert config.output.format == "json"
+
+
+class TestFileSourceConfig:
+    """Tests for file source configuration."""
+
+    def test_files_config_default_disabled(self, tmp_path, monkeypatch):
+        """Files source is disabled by default."""
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("llm:\n  api_key: ${OPENAI_API_KEY}")
+        env_file = tmp_path / ".env"
+        env_file.write_text("")
+
+        config = load_config(config_path=config_file, env_path=env_file)
+
+        assert config.files.enabled is False
+        assert config.files.sources == []
+
+    def test_files_config_with_sources(self, tmp_path, monkeypatch):
+        """Files config parses sources correctly."""
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("""
+llm:
+  api_key: ${OPENAI_API_KEY}
+files:
+  enabled: true
+  sources:
+    - name: nginx-logs
+      path: "/var/log/nginx/*.log"
+      exclude:
+        - "*access*"
+    - name: app-logs
+      path: "/var/log/myapp/**/*.log"
+""")
+        env_file = tmp_path / ".env"
+        env_file.write_text("")
+
+        config = load_config(config_path=config_file, env_path=env_file)
+
+        assert config.files.enabled is True
+        assert len(config.files.sources) == 2
+        assert config.files.sources[0].name == "nginx-logs"
+        assert config.files.sources[0].path == "/var/log/nginx/*.log"
+        assert config.files.sources[0].exclude == ["*access*"]
+        assert config.files.sources[1].name == "app-logs"
+        assert config.files.sources[1].exclude == []

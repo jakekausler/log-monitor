@@ -32,6 +32,23 @@ class DockerConfig:
 
 
 @dataclass
+class FileSourceEntry:
+    """Configuration for a single file source."""
+
+    name: str
+    path: str  # glob pattern
+    exclude: list[str] = field(default_factory=list)
+
+
+@dataclass
+class FilesConfig:
+    """File source configuration."""
+
+    enabled: bool = False
+    sources: list[FileSourceEntry] = field(default_factory=list)
+
+
+@dataclass
 class FiltersConfig:
     """Log filtering configuration."""
 
@@ -100,6 +117,7 @@ class Config:
     """Main configuration object."""
 
     docker: DockerConfig = field(default_factory=DockerConfig)
+    files: FilesConfig = field(default_factory=FilesConfig)
     filters: FiltersConfig = field(default_factory=FiltersConfig)
     processing: ProcessingConfig = field(default_factory=ProcessingConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
@@ -130,6 +148,20 @@ def _build_config(data: dict[str, Any], api_key: str) -> Config:
         exclude=containers_data.get("exclude", []),
     )
     docker = DockerConfig(containers=containers)
+
+    # Files config
+    files_data = data.get("files", {})
+    file_sources = []
+    for source_data in files_data.get("sources", []):
+        file_sources.append(FileSourceEntry(
+            name=source_data.get("name", ""),
+            path=source_data.get("path", ""),
+            exclude=source_data.get("exclude", []),
+        ))
+    files = FilesConfig(
+        enabled=files_data.get("enabled", False),
+        sources=file_sources,
+    )
 
     # Filters config
     filters_data = data.get("filters", {})
@@ -179,6 +211,7 @@ def _build_config(data: dict[str, Any], api_key: str) -> Config:
 
     return Config(
         docker=docker,
+        files=files,
         filters=filters,
         processing=processing,
         llm=llm,
