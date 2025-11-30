@@ -351,3 +351,59 @@ system_logs:
         assert config.system_logs.auth.enabled is True
         assert config.system_logs.cron.enabled is True
         assert config.system_logs.kernel.enabled is False
+
+
+class TestEmailConfig:
+    """Tests for email configuration."""
+
+    def test_email_disabled_by_default(self, tmp_path, monkeypatch):
+        """Email is disabled by default."""
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("llm:\n  api_key: ${OPENAI_API_KEY}")
+        env_file = tmp_path / ".env"
+        env_file.write_text("")
+
+        config = load_config(config_path=config_file, env_path=env_file)
+
+        assert config.email.enabled is False
+
+    def test_email_smtp_config(self, tmp_path, monkeypatch):
+        """Email SMTP config parses correctly."""
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+        monkeypatch.setenv("SMTP_USER", "user@gmail.com")
+        monkeypatch.setenv("SMTP_PASSWORD", "app-password")
+
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("""
+llm:
+  api_key: ${OPENAI_API_KEY}
+email:
+  enabled: true
+  smtp:
+    host: smtp.gmail.com
+    port: 587
+    tls: starttls
+    username: "${SMTP_USER}"
+    password: "${SMTP_PASSWORD}"
+  from: "homelab@example.com"
+  to:
+    - "admin@example.com"
+    - "oncall@example.com"
+  subject_format: "Log Summary - {date}"
+""")
+        env_file = tmp_path / ".env"
+        env_file.write_text("")
+
+        config = load_config(config_path=config_file, env_path=env_file)
+
+        assert config.email.enabled is True
+        assert config.email.smtp.host == "smtp.gmail.com"
+        assert config.email.smtp.port == 587
+        assert config.email.smtp.tls == "starttls"
+        assert config.email.smtp.username == "user@gmail.com"
+        assert config.email.smtp.password == "app-password"
+        assert config.email.from_addr == "homelab@example.com"
+        assert config.email.to == ["admin@example.com", "oncall@example.com"]
+        assert config.email.subject_format == "Log Summary - {date}"

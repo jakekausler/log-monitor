@@ -139,6 +139,28 @@ class OutputConfig:
 
 
 @dataclass
+class SmtpConfig:
+    """SMTP server configuration."""
+
+    host: str = "smtp.gmail.com"
+    port: int = 587
+    tls: str = "starttls"  # "starttls", "ssl", or "none"
+    username: str = ""
+    password: str = ""
+
+
+@dataclass
+class EmailConfig:
+    """Email notification configuration."""
+
+    enabled: bool = False
+    smtp: SmtpConfig = field(default_factory=SmtpConfig)
+    from_addr: str = ""
+    to: list[str] = field(default_factory=list)
+    subject_format: str = "Homelab Log Summary - {date}"
+
+
+@dataclass
 class Config:
     """Main configuration object."""
 
@@ -149,6 +171,7 @@ class Config:
     processing: ProcessingConfig = field(default_factory=ProcessingConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
+    email: EmailConfig = field(default_factory=EmailConfig)
 
 
 VALID_LOG_LEVELS = {"DEBUG", "INFO", "WARN", "WARNING", "ERROR"}
@@ -257,6 +280,24 @@ def _build_config(data: dict[str, Any], api_key: str) -> Config:
         format=output_data.get("format", "markdown"),
     )
 
+    # Email config
+    email_data = data.get("email", {})
+    smtp_data = email_data.get("smtp", {})
+    smtp = SmtpConfig(
+        host=smtp_data.get("host", "smtp.gmail.com"),
+        port=smtp_data.get("port", 587),
+        tls=smtp_data.get("tls", "starttls"),
+        username=smtp_data.get("username", ""),
+        password=smtp_data.get("password", ""),
+    )
+    email = EmailConfig(
+        enabled=email_data.get("enabled", False),
+        smtp=smtp,
+        from_addr=email_data.get("from", ""),
+        to=email_data.get("to", []),
+        subject_format=email_data.get("subject_format", "Homelab Log Summary - {date}"),
+    )
+
     return Config(
         docker=docker,
         files=files,
@@ -265,6 +306,7 @@ def _build_config(data: dict[str, Any], api_key: str) -> Config:
         processing=processing,
         llm=llm,
         output=output,
+        email=email,
     )
 
 
