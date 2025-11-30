@@ -106,3 +106,72 @@ All systems healthy.
 
         assert "No log data" in result or result == ""
         mock_llm_client.summarize_chunk.assert_not_called()
+
+
+class TestSummarizerOutputFormat:
+    """Tests for output format support."""
+
+    @pytest.fixture
+    def mock_llm(self) -> MagicMock:
+        """Create mock LLM client."""
+        llm = MagicMock()
+        llm.summarize_chunk.return_value = ChunkSummary(
+            summary="Test summary",
+            incidents=[],
+            warnings=[],
+            notable_successes=[],
+        )
+        return llm
+
+    @pytest.fixture
+    def sample_chunk(self) -> Chunk:
+        """Create sample chunk."""
+        event = LogEvent(
+            timestamp=datetime(2025, 11, 30, 10, 0, 0, tzinfo=UTC),
+            container="nginx",
+            level="ERROR",
+            message="Connection refused",
+            raw_lines=["line"],
+        )
+        episode = Episode(
+            events=[event],
+            start_time=event.timestamp,
+            end_time=event.timestamp,
+            container="nginx",
+        )
+        return Chunk(episodes=[episode], estimated_tokens=100)
+
+    def test_summarize_returns_string_for_markdown(
+        self,
+        mock_llm: MagicMock,
+        sample_chunk: Chunk,
+    ) -> None:
+        """summarize() returns string when output_format='markdown'."""
+        mock_llm.create_daily_summary.return_value = "# Daily Summary\n\nAll good."
+
+        summarizer = Summarizer(mock_llm)
+        result = summarizer.summarize([sample_chunk], "2025-11-30", output_format="markdown")
+
+        assert isinstance(result, str)
+        mock_llm.create_daily_summary.assert_called_once()
+
+    def test_summarize_returns_dict_for_json(
+        self,
+        mock_llm: MagicMock,
+        sample_chunk: Chunk,
+    ) -> None:
+        """summarize() returns dict when output_format='json'."""
+        mock_llm.create_daily_summary.return_value = {
+            "summary": "All good",
+            "top_incidents": [],
+        }
+
+        summarizer = Summarizer(mock_llm)
+        result = summarizer.summarize([sample_chunk], "2025-11-30", output_format="json")
+
+        assert isinstance(result, dict)
+        mock_llm.create_daily_summary.assert_called_with(
+            [ChunkSummary(summary="Test summary", incidents=[], warnings=[], notable_successes=[])],
+            "2025-11-30",
+            output_format="json",
+        )
