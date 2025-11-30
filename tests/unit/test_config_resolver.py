@@ -23,3 +23,26 @@ class TestResolveEnvVars:
         result = resolve_env_vars(config)
 
         assert result == {"name": "plain-value", "count": 42}
+
+    def test_substitutes_with_default_when_var_set(self, monkeypatch):
+        """${VAR:-default} uses env value when set."""
+        monkeypatch.setenv("MODEL", "gpt-4")
+
+        config = {"model": "${MODEL:-gpt-4o-mini}"}
+        result = resolve_env_vars(config)
+
+        assert result == {"model": "gpt-4"}
+
+    def test_uses_default_when_var_not_set(self):
+        """${VAR:-default} uses default when var not set."""
+        config = {"model": "${UNSET_MODEL:-gpt-4o-mini}"}
+        result = resolve_env_vars(config)
+
+        assert result == {"model": "gpt-4o-mini"}
+
+    def test_empty_default_is_valid(self):
+        """${VAR:-} uses empty string as default."""
+        config = {"optional": "${UNSET_VAR:-}"}
+        result = resolve_env_vars(config)
+
+        assert result == {"optional": ""}
