@@ -152,3 +152,59 @@ class TestEmailSender:
             msg = mock_server.send_message.call_args[0][0]
             assert "admin@example.com" in msg["To"]
             assert "oncall@example.com" in msg["To"]
+
+
+class TestEmailTlsModes:
+    """Tests for different TLS modes."""
+
+    def test_ssl_mode_uses_smtp_ssl(self):
+        """tls: ssl uses SMTP_SSL."""
+        config = EmailConfig(
+            enabled=True,
+            smtp=SmtpConfig(
+                host="smtp.gmail.com",
+                port=465,
+                tls="ssl",
+                username="user",
+                password="pass",
+            ),
+            from_addr="sender@example.com",
+            to=["recipient@example.com"],
+        )
+        sender = EmailSender(config)
+
+        with patch("log_monitor.output.email.smtplib.SMTP_SSL") as mock_smtp_ssl:
+            mock_server = MagicMock()
+            mock_smtp_ssl.return_value.__enter__.return_value = mock_server
+
+            sender.send("# Test", "2025-11-30")
+
+            mock_smtp_ssl.assert_called_once_with("smtp.gmail.com", 465)
+            mock_server.login.assert_called_once()
+            mock_server.send_message.assert_called_once()
+
+    def test_none_tls_mode_no_starttls(self):
+        """tls: none skips STARTTLS."""
+        config = EmailConfig(
+            enabled=True,
+            smtp=SmtpConfig(
+                host="localhost",
+                port=25,
+                tls="none",
+                username="",
+                password="",
+            ),
+            from_addr="sender@example.com",
+            to=["recipient@example.com"],
+        )
+        sender = EmailSender(config)
+
+        with patch("log_monitor.output.email.smtplib.SMTP") as mock_smtp:
+            mock_server = MagicMock()
+            mock_smtp.return_value.__enter__.return_value = mock_server
+
+            sender.send("# Test", "2025-11-30")
+
+            mock_server.starttls.assert_not_called()
+            mock_server.login.assert_not_called()  # No credentials
+            mock_server.send_message.assert_called_once()
