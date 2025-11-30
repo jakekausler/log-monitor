@@ -100,3 +100,13 @@ class TestResolveEnvVars:
         result = resolve_env_vars(config)
 
         assert result == config
+
+    def test_resolves_multiple_vars_in_string(self, monkeypatch):
+        """Multiple ${VAR} in one string are all resolved."""
+        monkeypatch.setenv("PROTO", "https")
+        monkeypatch.setenv("HOST", "api.example.com")
+
+        config = {"url": "${PROTO}://${HOST}/v1"}
+        result = resolve_env_vars(config)
+
+        assert result == {"url": "https://api.example.com/v1"}
