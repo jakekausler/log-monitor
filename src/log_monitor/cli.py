@@ -77,6 +77,13 @@ def cli() -> None:
     default=None,
     help="Limit number of episodes to process (for testing).",
 )
+@click.option(
+    "--format",
+    "output_format",
+    type=click.Choice(["markdown", "json"]),
+    default=None,
+    help="Output format. Defaults to config setting or 'markdown'.",
+)
 def analyze(
     start: str | None,
     end: str | None,
@@ -86,6 +93,7 @@ def analyze(
     verbose: bool,
     dry_run: bool,
     episode_limit: int | None,
+    output_format: str | None,
 ) -> None:
     """Analyze Docker logs and generate summary.
 
@@ -110,6 +118,9 @@ def analyze(
         # Load configuration
         logger.info("Loading configuration...")
         config = load_config(config_path=config_path, env_path=env_path)
+
+        # Determine output format (CLI overrides config)
+        format_to_use = output_format or config.output.format
 
         # Parse time window
         start_time, end_time = parse_time_window(start, end)
@@ -212,18 +223,30 @@ def analyze(
 
         # Summarize
         logger.info("Generating summary with LLM...")
-        summary = summarizer.summarize(chunks, date_str)
+        summary = summarizer.summarize(chunks, date_str, output_format=format_to_use)
 
-        # Write output
+        # Write output based on format
         containers_analyzed = list(set(e.container for e in filtered_events))
-        output_path = writer.write(
-            content=summary,
-            date=date_str,
-            start_time=start_time,
-            end_time=end_time,
-            containers=containers_analyzed,
-            event_count=len(filtered_events),
-        )
+        if format_to_use == "json":
+            from log_monitor.output.json import JsonWriter
+            json_writer = JsonWriter(config.output)
+            output_path = json_writer.write(
+                content=summary,  # Already a dict for JSON
+                date=date_str,
+                start_time=start_time,
+                end_time=end_time,
+                containers=containers_analyzed,
+                event_count=len(filtered_events),
+            )
+        else:
+            output_path = writer.write(
+                content=summary,
+                date=date_str,
+                start_time=start_time,
+                end_time=end_time,
+                containers=containers_analyzed,
+                event_count=len(filtered_events),
+            )
 
         click.echo(f"Summary written to: {output_path}")
 

@@ -463,3 +463,48 @@ llm:
 
         assert result.exit_code == 0
         assert "Unique episodes after deduplication" in result.output or "deduplicated" in result.output.lower()
+
+
+class TestAnalyzeFormatOption:
+    """Tests for --format option."""
+
+    @pytest.fixture
+    def runner(self) -> CliRunner:
+        """Create CLI runner."""
+        return CliRunner()
+
+    def test_format_option_accepts_markdown(self, runner: CliRunner) -> None:
+        """--format markdown is accepted."""
+        with runner.isolated_filesystem():
+            # Create minimal config
+            Path("config.yaml").write_text("llm:\n  api_key: sk-test\n")
+            Path(".env").write_text("")
+
+            with patch("log_monitor.cli.DockerLogSource") as mock_source:
+                mock_source.return_value.fetch_logs.return_value = []
+
+                result = runner.invoke(cli, ["analyze", "--format", "markdown", "--dry-run"])
+
+            # Should not fail due to format option
+            assert "--format" not in result.output or "invalid" not in result.output.lower()
+
+    def test_format_option_accepts_json(self, runner: CliRunner) -> None:
+        """--format json is accepted."""
+        with runner.isolated_filesystem():
+            Path("config.yaml").write_text("llm:\n  api_key: sk-test\n")
+            Path(".env").write_text("")
+
+            with patch("log_monitor.cli.DockerLogSource") as mock_source:
+                mock_source.return_value.fetch_logs.return_value = []
+
+                result = runner.invoke(cli, ["analyze", "--format", "json", "--dry-run"])
+
+            assert "--format" not in result.output or "invalid" not in result.output.lower()
+
+    def test_format_option_rejects_invalid(self, runner: CliRunner) -> None:
+        """--format with invalid value is rejected."""
+        result = runner.invoke(cli, ["analyze", "--format", "xml"])
+
+        assert result.exit_code != 0
+        # Should mention invalid choice or the bad value
+        assert "invalid" in result.output.lower() or "choice" in result.output.lower()
