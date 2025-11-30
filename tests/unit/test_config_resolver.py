@@ -56,3 +56,47 @@ class TestResolveEnvVars:
 
         assert "MISSING_REQUIRED_VAR" in str(exc_info.value)
         assert "not set" in str(exc_info.value)
+
+    def test_resolves_nested_dicts(self, monkeypatch):
+        """Resolves variables in nested dictionaries."""
+        monkeypatch.setenv("DB_HOST", "localhost")
+        monkeypatch.setenv("DB_PORT", "5432")
+
+        config = {
+            "database": {
+                "host": "${DB_HOST}",
+                "port": "${DB_PORT}",
+            }
+        }
+        result = resolve_env_vars(config)
+
+        assert result == {
+            "database": {
+                "host": "localhost",
+                "port": "5432",
+            }
+        }
+
+    def test_resolves_lists(self, monkeypatch):
+        """Resolves variables in lists."""
+        monkeypatch.setenv("ADMIN_EMAIL", "admin@example.com")
+
+        config = {
+            "emails": ["${ADMIN_EMAIL}", "user@example.com"]
+        }
+        result = resolve_env_vars(config)
+
+        assert result == {
+            "emails": ["admin@example.com", "user@example.com"]
+        }
+
+    def test_preserves_non_string_types(self):
+        """Non-string values (int, bool, None) are unchanged."""
+        config = {
+            "port": 8080,
+            "enabled": True,
+            "data": None,
+        }
+        result = resolve_env_vars(config)
+
+        assert result == config
