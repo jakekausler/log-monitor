@@ -10,7 +10,7 @@ import click
 from log_monitor.config import ConfigError, load_config
 from log_monitor.llm.openai import OpenAIClient
 from log_monitor.output.markdown import MarkdownWriter
-from log_monitor.processing import Chunker, EpisodeBuilder, LogFilter, LogParser
+from log_monitor.processing import Chunker, EpisodeBuilder, EpisodeDeduplicator, LogFilter, LogParser
 from log_monitor.sources.docker import DockerLogSource
 from log_monitor.summarizer import Summarizer
 
@@ -170,17 +170,29 @@ def analyze(
             click.echo("No episodes with important events found.")
             return
 
-        # Apply episode limit if specified
+        # Deduplicate episodes
+        logger.info("Deduplicating episodes...")
+        deduplicator = EpisodeDeduplicator(config.processing.deduplication)
+        deduplicated_episodes = deduplicator.deduplicate(episodes)
+        unique_count = len(deduplicated_episodes)
+        total_occurrences = sum(d.occurrence_count for d in deduplicated_episodes)
+        logger.info(
+            "Deduplicated to %d unique episodes (%d total occurrences)",
+            unique_count,
+            total_occurrences,
+        )
+
+        # Apply episode limit if specified (now on deduplicated episodes)
         if episode_limit is not None and episode_limit > 0:
-            episodes = episodes[:episode_limit]
+            deduplicated_episodes = deduplicated_episodes[:episode_limit]
             logger.info("Limited to %d episodes (--episode-limit)", episode_limit)
 
-        # Count events in filtered episodes for reporting
-        filtered_events = [e for ep in episodes for e in ep.events]
-        logger.info("Total events in filtered episodes: %d", len(filtered_events))
+        # Count events in deduplicated episodes for reporting
+        filtered_events = [e for ep in deduplicated_episodes for e in ep.events]
+        logger.info("Total events in deduplicated episodes: %d", len(filtered_events))
 
         logger.info("Chunking episodes...")
-        chunks = chunker.chunk(episodes)
+        chunks = chunker.chunk_deduplicated(deduplicated_episodes)
         logger.info("Created %d chunks", len(chunks))
 
         # Dry run mode - show what would be sent without calling LLM
@@ -190,6 +202,7 @@ def analyze(
                 events=events,
                 all_episodes=all_episodes,
                 filtered_episodes=episodes,
+                deduplicated_episodes=deduplicated_episodes,
                 chunks=chunks,
                 config=config,
                 start_time=start_time,
@@ -228,18 +241,22 @@ def _print_dry_run_output(
     events: list,
     all_episodes: list,
     filtered_episodes: list,
+    deduplicated_episodes: list,
     chunks: list,
     config,
     start_time,
     end_time,
 ) -> None:
     """Print dry-run output showing what would be sent to LLM."""
-    from log_monitor.models import Chunk, Episode
+    from log_monitor.models import Chunk, DeduplicatedEpisode, Episode
 
     # Calculate totals
     total_tokens = sum(c.estimated_tokens for c in chunks)
     events_in_filtered = [e for ep in filtered_episodes for e in ep.events]
+    events_in_deduped = [e for ep in deduplicated_episodes for e in ep.events]
     containers = list(set(e.container for e in events_in_filtered))
+    total_occurrences = sum(d.occurrence_count for d in deduplicated_episodes)
+    duplicate_count = sum(1 for d in deduplicated_episodes if d.is_duplicate)
 
     # Header
     click.echo("=" * 70)
@@ -255,6 +272,19 @@ def _print_dry_run_output(
     click.echo(f"  Episodes (all): {len(all_episodes):,}")
     click.echo(f"  Episodes with warnings/errors: {len(filtered_episodes):,} (kept {len(filtered_episodes)/len(all_episodes)*100:.1f}%)" if all_episodes else "  Episodes kept: 0")
     click.echo(f"  Events in kept episodes: {len(events_in_filtered):,} (includes context)")
+    click.echo()
+
+    # Deduplication statistics
+    click.echo("## Deduplication Statistics")
+    click.echo(f"  Unique episodes after deduplication: {len(deduplicated_episodes):,}")
+    click.echo(f"  Episodes that were duplicates: {duplicate_count:,}")
+    click.echo(f"  Total occurrences represented: {total_occurrences:,}")
+    reduction = (1 - len(deduplicated_episodes) / len(filtered_episodes)) * 100 if filtered_episodes else 0
+    click.echo(f"  Reduction: {reduction:.1f}%")
+    click.echo()
+
+    # Chunking statistics
+    click.echo("## Chunking Statistics")
     click.echo(f"  Chunks created: {len(chunks):,}")
     click.echo(f"  Total estimated tokens: {total_tokens:,}")
     click.echo(f"  Containers: {', '.join(containers) or 'none'}")
@@ -282,7 +312,10 @@ def _print_dry_run_output(
     # Show chunk breakdown
     click.echo("## Chunk Breakdown")
     for i, chunk in enumerate(chunks, 1):
-        click.echo(f"  Chunk {i}: {len(chunk.episodes)} episodes, {chunk.total_events} events, ~{chunk.estimated_tokens:,} tokens")
+        if chunk.deduplicated_episodes:
+            click.echo(f"  Chunk {i}: {len(chunk.deduplicated_episodes)} unique episodes, {chunk.total_events} events, {chunk.total_occurrences} total occurrences, ~{chunk.estimated_tokens:,} tokens")
+        else:
+            click.echo(f"  Chunk {i}: {len(chunk.episodes)} episodes, {chunk.total_events} events, ~{chunk.estimated_tokens:,} tokens")
     click.echo()
 
     # Show what would be sent to LLM for first chunk (preview)
@@ -290,14 +323,32 @@ def _print_dry_run_output(
         click.echo("## Preview: First Chunk Content (what would be sent to LLM)")
         click.echo("-" * 70)
         chunk = chunks[0]
-        for episode in chunk.episodes:
-            click.echo(f"--- Episode ({episode.container}) ---")
-            for event in episode.events:
-                click.echo(
-                    f"[{event.timestamp.strftime('%H:%M:%S')}] "
-                    f"[{event.level}] {event.message[:200]}{'...' if len(event.message) > 200 else ''}"
-                )
-            click.echo()
+
+        # Handle deduplicated episodes
+        if chunk.deduplicated_episodes:
+            for deduped in chunk.deduplicated_episodes:
+                if deduped.is_duplicate:
+                    first_time = deduped.first_occurrence.strftime("%H:%M:%S")
+                    last_time = deduped.last_occurrence.strftime("%H:%M:%S")
+                    click.echo(f"--- Episode ({deduped.container}) [Occurred {deduped.occurrence_count} times: {first_time} - {last_time}] ---")
+                else:
+                    click.echo(f"--- Episode ({deduped.container}) ---")
+                for event in deduped.events:
+                    click.echo(
+                        f"[{event.timestamp.strftime('%H:%M:%S')}] "
+                        f"[{event.level}] {event.message[:200]}{'...' if len(event.message) > 200 else ''}"
+                    )
+                click.echo()
+        else:
+            # Original format for non-deduplicated episodes
+            for episode in chunk.episodes:
+                click.echo(f"--- Episode ({episode.container}) ---")
+                for event in episode.events:
+                    click.echo(
+                        f"[{event.timestamp.strftime('%H:%M:%S')}] "
+                        f"[{event.level}] {event.message[:200]}{'...' if len(event.message) > 200 else ''}"
+                    )
+                click.echo()
         click.echo("-" * 70)
 
         if len(chunks) > 1:

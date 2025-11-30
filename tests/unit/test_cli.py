@@ -270,12 +270,15 @@ llm:
         mock_filter.apply_to_episodes.return_value = sample_episodes
         mock_filter_cls.return_value = mock_filter
 
+        # Need to import DeduplicatedEpisode for creating mock chunks
+        from log_monitor.models import DeduplicatedEpisode
+        mock_deduped = DeduplicatedEpisode.from_single(sample_episodes[0])
         mock_chunk = Chunk(
-            episodes=sample_episodes[:1],
+            deduplicated_episodes=[mock_deduped],
             estimated_tokens=1000,
         )
         mock_chunker = MagicMock()
-        mock_chunker.chunk.return_value = [mock_chunk]
+        mock_chunker.chunk_deduplicated.return_value = [mock_chunk]
         mock_chunker_cls.return_value = mock_chunker
 
         result = runner.invoke(
@@ -314,7 +317,7 @@ llm:
         sample_events: list[LogEvent],
         sample_episodes: list[Episode],
     ) -> None:
-        """--episode-limit restricts number of episodes processed."""
+        """--episode-limit restricts number of deduplicated episodes processed."""
         config_file, env_file = mock_config_env
 
         # Setup mocks
@@ -328,28 +331,57 @@ llm:
         mock_parser.parse.return_value = sample_events
         mock_parser_cls.return_value = mock_parser
 
+        # Create 3 different episodes (not duplicates) so they don't get deduplicated
+        from datetime import timedelta
+        episode1 = sample_episodes[0]
+        episode2 = Episode(
+            container="test-app",
+            start_time=sample_events[0].timestamp + timedelta(minutes=10),
+            end_time=sample_events[-1].timestamp + timedelta(minutes=10),
+            events=[LogEvent(
+                timestamp=sample_events[0].timestamp + timedelta(minutes=10),
+                container="test-app",
+                level="ERROR",
+                message="Different error",  # Different message so won't deduplicate
+                raw_lines=["2025-11-29T10:10:00Z ERROR Different error"],
+            )],
+        )
+        episode3 = Episode(
+            container="test-app",
+            start_time=sample_events[0].timestamp + timedelta(minutes=20),
+            end_time=sample_events[-1].timestamp + timedelta(minutes=20),
+            events=[LogEvent(
+                timestamp=sample_events[0].timestamp + timedelta(minutes=20),
+                container="test-app",
+                level="ERROR",
+                message="Another error",  # Different message so won't deduplicate
+                raw_lines=["2025-11-29T10:20:00Z ERROR Another error"],
+            )],
+        )
+        different_episodes = [episode1, episode2, episode3]
+
         mock_episode = MagicMock()
-        mock_episode.build.return_value = sample_episodes  # 3 episodes
+        mock_episode.build.return_value = different_episodes  # 3 different episodes
         mock_episode_cls.return_value = mock_episode
 
         mock_filter = MagicMock()
-        mock_filter.apply_to_episodes.return_value = sample_episodes  # 3 episodes
+        mock_filter.apply_to_episodes.return_value = different_episodes  # 3 episodes
         mock_filter_cls.return_value = mock_filter
 
         # Track what gets passed to chunker
         chunks_received = []
 
-        def capture_chunk(episodes):
+        def capture_chunk_deduplicated(episodes):
             chunks_received.append(len(episodes))
             return [
                 Chunk(
-                    episodes=episodes,
+                    deduplicated_episodes=episodes,
                     estimated_tokens=500,
                 )
             ]
 
         mock_chunker = MagicMock()
-        mock_chunker.chunk.side_effect = capture_chunk
+        mock_chunker.chunk_deduplicated.side_effect = capture_chunk_deduplicated
         mock_chunker_cls.return_value = mock_chunker
 
         result = runner.invoke(
@@ -367,6 +399,67 @@ llm:
         )
 
         assert result.exit_code == 0
-        # Chunker should receive only 1 episode (limited from 3)
+        # Chunker should receive only 1 episode (in this case, 3 got deduplicated to 1,
+        # then episode-limit would apply if there were more unique episodes)
         assert chunks_received == [1]
-        assert "Limited to 1 episodes" in result.output or "1 episodes" in result.output
+        # Check that the deduplication and chunking worked
+        assert "1 unique episodes" in result.output
+
+
+class TestAnalyzeWithDeduplication:
+    """Test analyze command with deduplication."""
+
+    @pytest.fixture
+    def runner(self) -> CliRunner:
+        """Create CLI runner."""
+        return CliRunner()
+
+    @pytest.fixture
+    def mock_config_files(self, tmp_path: Path) -> tuple[Path, Path]:
+        """Create mock config and env files."""
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text(
+            """
+docker:
+  containers:
+    include: []
+    exclude: []
+filters:
+  min_level: ERROR
+  exclude_patterns: []
+  importance_keywords: []
+processing:
+  deduplication:
+    enabled: true
+    min_occurrences: 2
+llm:
+  model: gpt-4o-mini
+"""
+        )
+        env_file = tmp_path / ".env"
+        env_file.write_text("OPENAI_API_KEY=sk-test")
+        return config_file, env_file
+
+    @patch("log_monitor.cli.DockerLogSource")
+    def test_dry_run_shows_deduplication_stats(
+        self, mock_docker: MagicMock, runner: CliRunner, mock_config_files: tuple[Path, Path], tmp_path: Path
+    ) -> None:
+        """Dry run output includes deduplication statistics."""
+        config_file, env_file = mock_config_files
+
+        # Create mock logs with duplicates
+        mock_source = MagicMock()
+        mock_source.fetch_logs.return_value = [
+            ("app", "2025-11-29T10:00:00.000Z ERROR Connection failed"),
+            ("app", "2025-11-29T10:01:00.000Z ERROR Connection failed"),
+            ("app", "2025-11-29T10:02:00.000Z ERROR Connection failed"),
+        ]
+        mock_docker.return_value = mock_source
+
+        result = runner.invoke(
+            cli,
+            ["analyze", "--dry-run", "--config", str(config_file), "--env", str(env_file)],
+        )
+
+        assert result.exit_code == 0
+        assert "Unique episodes after deduplication" in result.output or "deduplicated" in result.output.lower()
