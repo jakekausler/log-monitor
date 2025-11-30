@@ -65,6 +65,9 @@ processing:
   chunking:
     max_tokens_per_chunk: 6000  # Leave room for prompt overhead
     overlap_events: 2           # Events to overlap between chunks
+  deduplication:
+    enabled: true               # Group duplicate episodes to reduce LLM calls
+    min_occurrences: 2          # Minimum occurrences to group (below this stays separate)
 
 # LLM settings
 llm:

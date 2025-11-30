@@ -26,6 +26,7 @@ src/log_monitor/
 │   ├── parser.py    # Multi-line reconstruction
 │   ├── filters.py   # Level and pattern filtering
 │   ├── episode.py   # Episode grouping
+│   ├── deduplicator.py  # Episode deduplication
 │   └── chunker.py   # Token-safe chunking
 ├── llm/             # LLM abstraction
 │   ├── base.py      # Abstract LLMClient interface
@@ -51,7 +52,11 @@ src/log_monitor/
    - Preserves INFO context around errors
    - `apply()` for event-level filtering, `apply_to_episodes()` for episode-level
    - Supports keyword-based importance detection for logs without recognized levels
-4. **Chunker**: Packs episodes into token-safe chunks, never splitting episodes
+4. **Deduplicator**: Groups duplicate episodes to reduce LLM API calls
+   - Signature based on container + first event message
+   - Grouped episodes show occurrence count and time range
+   - Configurable minimum occurrences threshold
+5. **Chunker**: Packs episodes into token-safe chunks, never splitting episodes
 
 ### Two-Pass Summarization
 1. First pass: Summarize each chunk independently (parallel-friendly)
@@ -81,6 +86,35 @@ Filter logic is in `src/log_monitor/processing/filters.py`:
 - Importance keywords match whole words (case-insensitive) for logs without recognized levels
 - `apply_to_episodes()`: Episode-aware filtering (keeps whole episode if any event matches)
 - `_is_important()`: Determines if an event triggers episode retention (level-based or keyword-based)
+
+### Deduplication
+
+The `EpisodeDeduplicator` groups duplicate episodes (same container + first error message) to reduce LLM API calls. Located in `src/log_monitor/processing/deduplicator.py`.
+
+**How it works:**
+- Generates signature from container name + first event message
+- Groups episodes with identical signatures
+- Only groups episodes meeting `min_occurrences` threshold
+- Keeps one representative episode per group
+- Tracks occurrence count and time range (first to last occurrence)
+
+**Configuration in `config.yaml`:**
+```yaml
+processing:
+  deduplication:
+    enabled: true       # Enable/disable deduplication
+    min_occurrences: 2  # Minimum occurrences to group (episodes below this stay separate)
+```
+
+**Output format:**
+- Single occurrences: `--- Episode (container) ---`
+- Grouped duplicates: `--- Episode (container) [Occurred 5 times: 10:00:00 - 14:30:00] ---`
+
+**Benefits:**
+- Reduces number of chunks sent to LLM
+- Lower API costs
+- Clearer summaries (grouped duplicates instead of repeated noise)
+- Preserves important patterns while reducing redundancy
 
 ### Changing Output Format
 
