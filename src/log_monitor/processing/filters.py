@@ -23,6 +23,7 @@ class LogFilter:
     Supports:
     - Minimum log level filtering
     - Regex pattern exclusion
+    - Keyword-based importance detection (for logs without recognized levels)
     - Episode-aware filtering (keeps context around important events)
     """
 
@@ -38,6 +39,12 @@ class LogFilter:
         # Pre-compile exclude patterns
         self.exclude_patterns = [
             re.compile(pattern, re.IGNORECASE) for pattern in config.exclude_patterns
+        ]
+
+        # Pre-compile importance keywords as word-boundary patterns
+        self.importance_patterns = [
+            re.compile(rf"\b{re.escape(kw)}\b", re.IGNORECASE)
+            for kw in config.importance_keywords
         ]
 
     def apply(self, events: list[LogEvent]) -> list[LogEvent]:
@@ -73,32 +80,36 @@ class LogFilter:
         return False
 
     def _is_important(self, event: LogEvent) -> bool:
-        """Check if event meets the importance criteria (level filter).
+        """Check if event meets the importance criteria.
+
+        An event is important if:
+        1. It has a recognized log level >= min_level, OR
+        2. It has an unknown log level but contains an importance keyword
 
         Note: Exclude patterns still apply - we don't want noisy errors.
         """
-        # Check log level meets minimum
-        event_level = LEVEL_HIERARCHY.get(event.level.upper(), 1)
-        if event_level < self.min_level_value:
-            return False
-
-        # Check exclude patterns - excluded events are never important
+        # Check exclude patterns first - excluded events are never important
         for pattern in self.exclude_patterns:
             if pattern.search(event.message):
                 return False
 
-        return True
+        # Check if level is recognized
+        level_upper = event.level.upper()
+        event_level = LEVEL_HIERARCHY.get(level_upper, None)
+
+        if event_level is not None:
+            # Known level - use level hierarchy
+            return event_level >= self.min_level_value
+        else:
+            # Unknown level - check for importance keywords
+            for pattern in self.importance_patterns:
+                if pattern.search(event.message):
+                    return True
+            return False
 
     def _should_keep(self, event: LogEvent) -> bool:
-        """Check if event passes all filters."""
-        # Check log level
-        event_level = LEVEL_HIERARCHY.get(event.level.upper(), 1)
-        if event_level < self.min_level_value:
-            return False
+        """Check if event passes all filters.
 
-        # Check exclude patterns
-        for pattern in self.exclude_patterns:
-            if pattern.search(event.message):
-                return False
-
-        return True
+        Uses same logic as _is_important for consistency.
+        """
+        return self._is_important(event)

@@ -47,9 +47,10 @@ src/log_monitor/
    - Supports multiple timestamp formats (Docker ISO, space-separated)
    - Extracts log levels from various positions in the line
 2. **Episode Builder**: Groups related events by container and time proximity
-3. **Filter**: Episode-aware filtering that keeps entire episodes if they contain WARN/ERROR
+3. **Filter**: Episode-aware filtering that keeps entire episodes if they contain important events
    - Preserves INFO context around errors
    - `apply()` for event-level filtering, `apply_to_episodes()` for episode-level
+   - Supports keyword-based importance detection for logs without recognized levels
 4. **Chunker**: Packs episodes into token-safe chunks, never splitting episodes
 
 ### Two-Pass Summarization
@@ -76,9 +77,10 @@ src/log_monitor/
 
 Filter logic is in `src/log_monitor/processing/filters.py`:
 - Log level hierarchy defined in `LEVEL_HIERARCHY`
-- Patterns are compiled regex applied to message content
+- Exclude patterns are compiled regex applied to message content
+- Importance keywords match whole words (case-insensitive) for logs without recognized levels
 - `apply_to_episodes()`: Episode-aware filtering (keeps whole episode if any event matches)
-- `_is_important()`: Determines if an event triggers episode retention
+- `_is_important()`: Determines if an event triggers episode retention (level-based or keyword-based)
 
 ### Changing Output Format
 

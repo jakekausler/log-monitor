@@ -8,8 +8,8 @@ Log Monitor fetches container logs, processes them into meaningful episodes, and
 
 - **Docker Log Collection**: Fetches logs from Docker containers with time-based filtering
 - **Multi-line Reconstruction**: Correctly handles stack traces and JSON payloads
-- **Smart Filtering**: Filter by log level and exclude noise patterns
-- **Context-Aware Episode Filtering**: Keeps entire episodes containing warnings/errors, preserving surrounding INFO logs for context
+- **Smart Filtering**: Filter by log level, exclude noise patterns, and keyword-based importance detection
+- **Context-Aware Episode Filtering**: Keeps entire episodes containing important events, preserving surrounding INFO logs for context
 - **Episode Grouping**: Groups related log events for coherent analysis
 - **LLM Summarization**: Two-pass summarization (chunk → daily) for comprehensive reports
 - **Dry Run Mode**: Preview what would be sent to the LLM with cost estimates
@@ -61,6 +61,10 @@ filters:
   exclude_patterns:  # Regex patterns to exclude
     - "health.?check"
     - "heartbeat"
+  importance_keywords:  # Keywords for logs without recognized levels
+    - "error"
+    - "failed"
+    - "timeout"
 
 # LLM settings
 llm:
@@ -162,7 +166,8 @@ Group into Episodes
 (by container + time proximity)
     ↓
 Filter Episodes
-(keep entire episode if any event is WARN/ERROR,
+(keep entire episode if any event is important:
+ WARN/ERROR level or matches importance keywords,
  preserving INFO context around errors)
     ↓
 Chunk for Token Limits
@@ -179,10 +184,12 @@ Markdown Report
 Unlike simple log level filtering that drops all INFO logs, Log Monitor uses episode-aware filtering:
 
 1. **All logs are first grouped into episodes** based on container and time proximity
-2. **Episodes are kept if they contain any WARN/ERROR** events
+2. **Episodes are kept if they contain any important events**:
+   - Events with recognized log levels (WARN, ERROR) that meet the minimum threshold
+   - Events without recognized levels that contain importance keywords (e.g., "error", "failed", "timeout")
 3. **The entire episode is preserved**, including INFO logs that provide context
 
-This means when you see an error like "Failed to authenticate", you also see the INFO logs before and after it that explain what was happening.
+This means when you see an error like "Failed to authenticate", you also see the INFO logs before and after it that explain what was happening. The keyword matching also catches important messages from applications that don't use standard log levels.
 
 ## Development
 

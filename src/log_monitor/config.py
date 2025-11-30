@@ -35,6 +35,8 @@ class FiltersConfig:
 
     min_level: str = "INFO"
     exclude_patterns: list[str] = field(default_factory=list)
+    # Keywords that indicate importance when log level is unknown
+    importance_keywords: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -122,6 +124,7 @@ def _build_config(data: dict[str, Any], api_key: str) -> Config:
     filters = FiltersConfig(
         min_level=filters_data.get("min_level", "INFO"),
         exclude_patterns=filters_data.get("exclude_patterns", []),
+        importance_keywords=filters_data.get("importance_keywords", []),
     )
 
     # Processing config

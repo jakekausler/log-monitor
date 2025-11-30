@@ -109,3 +109,104 @@ class TestLogFilter:
         filtered = filter.apply([])
 
         assert filtered == []
+
+    def test_keyword_filters_unknown_level(self, make_event) -> None:
+        """Keywords trigger importance for events with unknown log level."""
+        config = FiltersConfig(
+            min_level="WARN",
+            exclude_patterns=[],
+            importance_keywords=["error", "failed", "timeout"],
+        )
+        filter = LogFilter(config)
+
+        events = [
+            make_event("UNKNOWN", "connection timeout occurred"),
+            make_event("UNKNOWN", "normal status message"),
+            make_event("UNKNOWN", "operation failed unexpectedly"),
+        ]
+
+        filtered = filter.apply(events)
+
+        assert len(filtered) == 2
+        messages = [e.message for e in filtered]
+        assert "connection timeout occurred" in messages
+        assert "operation failed unexpectedly" in messages
+        assert "normal status message" not in messages
+
+    def test_keyword_uses_word_boundary(self, make_event) -> None:
+        """Keywords match whole words only, not substrings."""
+        config = FiltersConfig(
+            min_level="WARN",
+            exclude_patterns=[],
+            importance_keywords=["error"],
+        )
+        filter = LogFilter(config)
+
+        events = [
+            make_event("UNKNOWN", "an error occurred"),  # should match
+            make_event("UNKNOWN", "errorhandler initialized"),  # should NOT match
+            make_event("UNKNOWN", "myerror class loaded"),  # should NOT match
+        ]
+
+        filtered = filter.apply(events)
+
+        assert len(filtered) == 1
+        assert filtered[0].message == "an error occurred"
+
+    def test_keyword_case_insensitive(self, make_event) -> None:
+        """Keywords match case-insensitively."""
+        config = FiltersConfig(
+            min_level="WARN",
+            exclude_patterns=[],
+            importance_keywords=["error", "failed"],
+        )
+        filter = LogFilter(config)
+
+        events = [
+            make_event("UNKNOWN", "ERROR in module"),
+            make_event("UNKNOWN", "Error detected"),
+            make_event("UNKNOWN", "FAILED to connect"),
+        ]
+
+        filtered = filter.apply(events)
+
+        assert len(filtered) == 3
+
+    def test_known_level_ignores_keywords(self, make_event) -> None:
+        """Events with known levels use level hierarchy, not keywords."""
+        config = FiltersConfig(
+            min_level="WARN",
+            exclude_patterns=[],
+            importance_keywords=["error", "failed"],
+        )
+        filter = LogFilter(config)
+
+        events = [
+            make_event("INFO", "operation failed"),  # known level, below min
+            make_event("DEBUG", "error in debug"),  # known level, below min
+            make_event("WARN", "normal warning"),  # known level, meets min
+        ]
+
+        filtered = filter.apply(events)
+
+        assert len(filtered) == 1
+        assert filtered[0].message == "normal warning"
+
+    def test_exclude_patterns_override_keywords(self, make_event) -> None:
+        """Exclude patterns filter out events even if they match keywords."""
+        config = FiltersConfig(
+            min_level="WARN",
+            exclude_patterns=["health.?check"],
+            importance_keywords=["error", "failed"],
+        )
+        filter = LogFilter(config)
+
+        events = [
+            make_event("UNKNOWN", "healthcheck error"),  # matches keyword but excluded
+            make_event("UNKNOWN", "connection failed"),  # matches keyword, not excluded
+        ]
+
+        filtered = filter.apply(events)
+
+        assert len(filtered) == 1
+        assert filtered[0].message == "connection failed"

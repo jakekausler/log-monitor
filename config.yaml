@@ -13,6 +13,49 @@ filters:
     - "health.?check"
     - "heartbeat"
     - "GET /health"
+  importance_keywords:  # Keywords that indicate importance when log level is unknown
+    # Error indicators
+    - "error"
+    - "err"
+    - "failure"
+    - "failed"
+    - "fail"
+    - "exception"
+    - "panic"
+    - "fatal"
+    - "critical"
+    - "crash"
+    - "crashed"
+    - "abort"
+    - "aborted"
+    # Warning indicators
+    - "warning"
+    - "warn"
+    - "issue"
+    - "problem"
+    # Security/access indicators
+    - "denied"
+    - "unauthorized"
+    - "forbidden"
+    - "invalid"
+    - "refused"
+    - "rejected"
+    # Resource issues
+    - "timeout"
+    - "timed out"
+    - "unreachable"
+    - "unavailable"
+    - "exhausted"
+    - "overflow"
+    - "out of memory"
+    - "oom"
+    - "disk full"
+    # Connection issues
+    - "disconnected"
+    - "connection lost"
+    - "connection refused"
+    - "connection reset"
+    - "broken pipe"
 
 # Processing settings
 processing:
