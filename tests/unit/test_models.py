@@ -1,8 +1,8 @@
 """Tests for data models."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from log_monitor.models import LogEvent, Episode, Chunk, ChunkSummary
+from log_monitor.models import Chunk, ChunkSummary, Episode, LogEvent
 
 
 class TestLogEvent:
@@ -11,7 +11,7 @@ class TestLogEvent:
     def test_create_log_event(self) -> None:
         """Can create a LogEvent with all fields."""
         event = LogEvent(
-            timestamp=datetime(2025, 11, 29, 10, 0, 0, tzinfo=timezone.utc),
+            timestamp=datetime(2025, 11, 29, 10, 0, 0, tzinfo=UTC),
             container="nginx",
             level="ERROR",
             message="Connection refused",
@@ -26,7 +26,7 @@ class TestLogEvent:
     def test_log_event_with_multiline(self) -> None:
         """LogEvent can hold multi-line messages."""
         event = LogEvent(
-            timestamp=datetime(2025, 11, 29, 10, 0, 0, tzinfo=timezone.utc),
+            timestamp=datetime(2025, 11, 29, 10, 0, 0, tzinfo=UTC),
             container="app",
             level="ERROR",
             message="Exception occurred\n  at function()\n  at main()",
@@ -48,14 +48,14 @@ class TestEpisode:
         """Can create an Episode with events."""
         events = [
             LogEvent(
-                timestamp=datetime(2025, 11, 29, 10, 0, 0, tzinfo=timezone.utc),
+                timestamp=datetime(2025, 11, 29, 10, 0, 0, tzinfo=UTC),
                 container="app",
                 level="INFO",
                 message="Starting",
                 raw_lines=["line1"],
             ),
             LogEvent(
-                timestamp=datetime(2025, 11, 29, 10, 0, 5, tzinfo=timezone.utc),
+                timestamp=datetime(2025, 11, 29, 10, 0, 5, tzinfo=UTC),
                 container="app",
                 level="INFO",
                 message="Ready",
@@ -77,7 +77,7 @@ class TestEpisode:
         """Episode tracks event count."""
         events = [
             LogEvent(
-                timestamp=datetime(2025, 11, 29, 10, 0, i, tzinfo=timezone.utc),
+                timestamp=datetime(2025, 11, 29, 10, 0, i, tzinfo=UTC),
                 container="app",
                 level="INFO",
                 message=f"Event {i}",
@@ -102,7 +102,7 @@ class TestChunk:
     def test_create_chunk(self) -> None:
         """Can create a Chunk with episodes."""
         event = LogEvent(
-            timestamp=datetime(2025, 11, 29, 10, 0, 0, tzinfo=timezone.utc),
+            timestamp=datetime(2025, 11, 29, 10, 0, 0, tzinfo=UTC),
             container="app",
             level="INFO",
             message="Test",

@@ -5,7 +5,6 @@ import re
 from log_monitor.config import FiltersConfig
 from log_monitor.models import LogEvent
 
-
 # Log level hierarchy (higher number = more severe)
 LEVEL_HIERARCHY = {
     "DEBUG": 0,
@@ -33,14 +32,11 @@ class LogFilter:
             config: Filter configuration.
         """
         self.config = config
-        self.min_level_value = LEVEL_HIERARCHY.get(
-            config.min_level.upper(), 1
-        )
+        self.min_level_value = LEVEL_HIERARCHY.get(config.min_level.upper(), 1)
 
         # Pre-compile exclude patterns
         self.exclude_patterns = [
-            re.compile(pattern, re.IGNORECASE)
-            for pattern in config.exclude_patterns
+            re.compile(pattern, re.IGNORECASE) for pattern in config.exclude_patterns
         ]
 
     def apply(self, events: list[LogEvent]) -> list[LogEvent]:

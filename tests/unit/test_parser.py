@@ -1,6 +1,5 @@
 """Tests for log parsing and multi-line reconstruction."""
 
-from datetime import datetime, timezone
 
 import pytest
 
@@ -51,10 +50,10 @@ class TestLogParser:
         """Multi-line JSON is preserved in single event."""
         lines = [
             ("api", "2025-11-29T10:00:00.000000000Z DEBUG Request body:"),
-            ("api", '{'),
+            ("api", "{"),
             ("api", '  "user": "test",'),
             ("api", '  "action": "login"'),
-            ("api", '}'),
+            ("api", "}"),
             ("api", "2025-11-29T10:00:01.000000000Z INFO Processed"),
         ]
 

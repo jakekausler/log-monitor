@@ -4,12 +4,13 @@ These tests require Docker to be running and accessible.
 Skip if Docker is not available.
 """
 
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 try:
     import docker
+
     DOCKER_AVAILABLE = True
     try:
         docker.from_env().ping()
@@ -18,7 +19,7 @@ try:
 except ImportError:
     DOCKER_AVAILABLE = False
 
-from log_monitor.config import DockerConfig, ContainersConfig
+from log_monitor.config import ContainersConfig, DockerConfig
 from log_monitor.sources.docker import DockerLogSource
 
 
@@ -31,9 +32,7 @@ class TestDockerLogSourceIntegration:
         """Create Docker config for testing."""
         return DockerConfig(containers=ContainersConfig(include=[], exclude=[]))
 
-    def test_list_containers_returns_running(
-        self, docker_config: DockerConfig
-    ) -> None:
+    def test_list_containers_returns_running(self, docker_config: DockerConfig) -> None:
         """Lists currently running containers."""
         source = DockerLogSource(docker_config)
         containers = source.list_containers()
@@ -46,7 +45,7 @@ class TestDockerLogSourceIntegration:
         source = DockerLogSource(docker_config)
 
         # Fetch logs for last hour
-        end = datetime.now(timezone.utc)
+        end = datetime.now(UTC)
         start = end - timedelta(hours=1)
 
         logs = source.fetch_logs(start, end)

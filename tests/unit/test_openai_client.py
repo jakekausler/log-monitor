@@ -1,14 +1,14 @@
 """Tests for OpenAI LLM client."""
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from log_monitor.config import LLMConfig
-from log_monitor.models import LogEvent, Episode, Chunk, ChunkSummary
 from log_monitor.llm.openai import OpenAIClient
+from log_monitor.models import Chunk, ChunkSummary, Episode, LogEvent
 
 
 class TestOpenAIClient:
@@ -30,7 +30,7 @@ class TestOpenAIClient:
     def sample_chunk(self) -> Chunk:
         """Create sample chunk for testing."""
         event = LogEvent(
-            timestamp=datetime(2025, 11, 29, 10, 0, 0, tzinfo=timezone.utc),
+            timestamp=datetime(2025, 11, 29, 10, 0, 0, tzinfo=UTC),
             container="nginx",
             level="ERROR",
             message="Connection refused to upstream",
@@ -48,16 +48,20 @@ class TestOpenAIClient:
     def mock_openai_response(self) -> dict:
         """Mock OpenAI API response."""
         return {
-            "choices": [{
-                "message": {
-                    "content": json.dumps({
-                        "summary": "Connection issues with upstream server.",
-                        "incidents": [{"type": "error", "message": "Connection refused"}],
-                        "warnings": [],
-                        "notable_successes": [],
-                    })
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "summary": "Connection issues with upstream server.",
+                                "incidents": [{"type": "error", "message": "Connection refused"}],
+                                "warnings": [],
+                                "notable_successes": [],
+                            }
+                        )
+                    }
                 }
-            }]
+            ]
         }
 
     def test_summarize_chunk_returns_chunk_summary(
@@ -73,12 +77,14 @@ class TestOpenAIClient:
 
             mock_response = MagicMock()
             mock_response.choices = [MagicMock()]
-            mock_response.choices[0].message.content = json.dumps({
-                "summary": "Connection issues with upstream server.",
-                "incidents": [{"type": "error", "message": "Connection refused"}],
-                "warnings": [],
-                "notable_successes": [],
-            })
+            mock_response.choices[0].message.content = json.dumps(
+                {
+                    "summary": "Connection issues with upstream server.",
+                    "incidents": [{"type": "error", "message": "Connection refused"}],
+                    "warnings": [],
+                    "notable_successes": [],
+                }
+            )
             mock_client.chat.completions.create.return_value = mock_response
 
             client = OpenAIClient(llm_config)
@@ -114,7 +120,9 @@ class TestOpenAIClient:
 
             mock_response = MagicMock()
             mock_response.choices = [MagicMock()]
-            mock_response.choices[0].message.content = """# Daily Summary
+            mock_response.choices[
+                0
+            ].message.content = """# Daily Summary
 
 ## Top Incidents
 - Test error occurred

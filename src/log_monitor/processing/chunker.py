@@ -3,7 +3,7 @@
 import tiktoken
 
 from log_monitor.config import ChunkingConfig
-from log_monitor.models import Episode, Chunk
+from log_monitor.models import Chunk, Episode
 
 
 class Chunker:
@@ -45,16 +45,16 @@ class Chunker:
             episode_tokens = self._estimate_tokens(episode)
 
             # Check if adding this episode would exceed limit
-            would_exceed = (
-                current_tokens + episode_tokens > self.config.max_tokens_per_chunk
-            )
+            would_exceed = current_tokens + episode_tokens > self.config.max_tokens_per_chunk
 
             if would_exceed and current_episodes:
                 # Save current chunk and start new one
-                chunks.append(Chunk(
-                    episodes=current_episodes,
-                    estimated_tokens=current_tokens,
-                ))
+                chunks.append(
+                    Chunk(
+                        episodes=current_episodes,
+                        estimated_tokens=current_tokens,
+                    )
+                )
                 current_episodes = []
                 current_tokens = 0
 
@@ -63,10 +63,12 @@ class Chunker:
 
         # Don't forget the last chunk
         if current_episodes:
-            chunks.append(Chunk(
-                episodes=current_episodes,
-                estimated_tokens=current_tokens,
-            ))
+            chunks.append(
+                Chunk(
+                    episodes=current_episodes,
+                    estimated_tokens=current_tokens,
+                )
+            )
 
         return chunks
 

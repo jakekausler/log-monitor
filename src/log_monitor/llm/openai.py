@@ -9,7 +9,6 @@ from log_monitor.config import LLMConfig
 from log_monitor.llm.base import LLMClient
 from log_monitor.models import Chunk, ChunkSummary
 
-
 logger = logging.getLogger(__name__)
 
 
@@ -144,8 +143,7 @@ class OpenAIClient(LLMClient):
             lines.append(f"--- Episode ({episode.container}) ---")
             for event in episode.events:
                 lines.append(
-                    f"[{event.timestamp.strftime('%H:%M:%S')}] "
-                    f"[{event.level}] {event.message}"
+                    f"[{event.timestamp.strftime('%H:%M:%S')}] " f"[{event.level}] {event.message}"
                 )
             lines.append("")
         return "\n".join(lines)

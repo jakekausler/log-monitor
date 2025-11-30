@@ -1,6 +1,6 @@
 """Tests for log filtering."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -15,14 +15,16 @@ class TestLogFilter:
     @pytest.fixture
     def make_event(self):
         """Factory for creating test events."""
+
         def _make(level: str, message: str, container: str = "app") -> LogEvent:
             return LogEvent(
-                timestamp=datetime.now(timezone.utc),
+                timestamp=datetime.now(UTC),
                 container=container,
                 level=level,
                 message=message,
                 raw_lines=[f"2025-11-29T10:00:00Z {level} {message}"],
             )
+
         return _make
 
     def test_filter_by_min_level_info(self, make_event) -> None:

@@ -3,7 +3,7 @@
 from datetime import timedelta
 
 from log_monitor.config import EpisodeConfig
-from log_monitor.models import LogEvent, Episode
+from log_monitor.models import Episode, LogEvent
 
 
 class EpisodeBuilder:

@@ -5,7 +5,6 @@ import logging
 from log_monitor.llm.base import LLMClient
 from log_monitor.models import Chunk, ChunkSummary
 
-
 logger = logging.getLogger(__name__)
 
 

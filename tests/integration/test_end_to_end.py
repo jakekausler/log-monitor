@@ -1,26 +1,26 @@
 """End-to-end integration tests."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
 from log_monitor.config import (
-    Config,
-    DockerConfig,
-    ContainersConfig,
-    FiltersConfig,
-    ProcessingConfig,
-    EpisodeConfig,
     ChunkingConfig,
+    Config,
+    ContainersConfig,
+    DockerConfig,
+    EpisodeConfig,
+    FiltersConfig,
     LLMConfig,
     OutputConfig,
+    ProcessingConfig,
 )
 from log_monitor.models import ChunkSummary
-from log_monitor.processing import LogParser, LogFilter, EpisodeBuilder, Chunker
-from log_monitor.summarizer import Summarizer
 from log_monitor.output.markdown import MarkdownWriter
+from log_monitor.processing import Chunker, EpisodeBuilder, LogFilter, LogParser
+from log_monitor.summarizer import Summarizer
 
 
 class TestEndToEndPipeline:
@@ -37,9 +37,7 @@ class TestEndToEndPipeline:
     def config(self, tmp_path: Path) -> Config:
         """Create config for testing."""
         return Config(
-            docker=DockerConfig(
-                containers=ContainersConfig(include=[], exclude=[])
-            ),
+            docker=DockerConfig(containers=ContainersConfig(include=[], exclude=[])),
             filters=FiltersConfig(
                 min_level="INFO",
                 exclude_patterns=["health.?check"],
@@ -211,8 +209,8 @@ System experienced some issues but recovered gracefully.
         chunks = chunker.chunk(episodes)
         summary = summarizer.summarize(chunks, "2025-11-29")
 
-        start_time = datetime(2025, 11, 29, 10, 0, 0, tzinfo=timezone.utc)
-        end_time = datetime(2025, 11, 29, 11, 0, 0, tzinfo=timezone.utc)
+        start_time = datetime(2025, 11, 29, 10, 0, 0, tzinfo=UTC)
+        end_time = datetime(2025, 11, 29, 11, 0, 0, tzinfo=UTC)
 
         output_path = writer.write(
             content=summary,

@@ -2,15 +2,15 @@
 
 import logging
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import click
 
-from log_monitor.config import load_config, ConfigError
+from log_monitor.config import ConfigError, load_config
 from log_monitor.llm.openai import OpenAIClient
 from log_monitor.output.markdown import MarkdownWriter
-from log_monitor.processing import LogParser, LogFilter, EpisodeBuilder, Chunker
+from log_monitor.processing import Chunker, EpisodeBuilder, LogFilter, LogParser
 from log_monitor.sources.docker import DockerLogSource
 from log_monitor.summarizer import Summarizer
 
@@ -61,7 +61,8 @@ def cli() -> None:
     help="Path to .env file. Defaults to ./.env.",
 )
 @click.option(
-    "-v", "--verbose",
+    "-v",
+    "--verbose",
     is_flag=True,
     help="Enable verbose output.",
 )
@@ -192,7 +193,7 @@ def parse_time_window(
     Returns:
         Tuple of (start_time, end_time) as datetime objects.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Parse end time
     if end is None or end.lower() == "now":
@@ -217,7 +218,7 @@ def parse_datetime(s: str) -> datetime:
     try:
         dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
+            dt = dt.replace(tzinfo=UTC)
         return dt
     except ValueError:
         pass
@@ -232,7 +233,7 @@ def parse_datetime(s: str) -> datetime:
     for fmt in formats:
         try:
             dt = datetime.strptime(s, fmt)
-            return dt.replace(tzinfo=timezone.utc)
+            return dt.replace(tzinfo=UTC)
         except ValueError:
             continue
 
@@ -312,7 +313,9 @@ def config_show(
         click.echo("\nLLM Configuration:")
         click.echo(f"  Provider: {config.llm.provider}")
         click.echo(f"  Model: {config.llm.model}")
-        click.echo(f"  API Key: {'***' + config.llm.api_key[-4:] if config.llm.api_key else 'not set'}")
+        click.echo(
+            f"  API Key: {'***' + config.llm.api_key[-4:] if config.llm.api_key else 'not set'}"
+        )
 
         click.echo("\nOutput Configuration:")
         click.echo(f"  Directory: {config.output.directory}")

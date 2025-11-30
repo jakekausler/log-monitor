@@ -59,6 +59,7 @@ class DockerLogSource(LogSource):
         containers = self._get_containers()
 
         for container in containers:
+            container_name = container.name or "unknown"
             try:
                 # Docker expects Unix timestamps
                 logs_bytes = container.logs(
@@ -76,13 +77,11 @@ class DockerLogSource(LogSource):
 
                 for line in logs_text.splitlines():
                     if line.strip():
-                        results.append((container.name, line))
+                        results.append((container_name, line))
 
             except Exception as e:
                 # Log error but continue with other containers
-                results.append(
-                    (container.name, f"ERROR: Failed to fetch logs: {e}")
-                )
+                results.append((container_name, f"ERROR: Failed to fetch logs: {e}"))
 
         return results
 
@@ -93,4 +92,4 @@ class DockerLogSource(LogSource):
             List of container names.
         """
         containers = self._get_containers()
-        return [c.name for c in containers]
+        return [c.name or "unknown" for c in containers]

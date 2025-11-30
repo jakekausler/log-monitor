@@ -1,11 +1,11 @@
 """Tests for summarization orchestrator."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
 
-from log_monitor.models import LogEvent, Episode, Chunk, ChunkSummary
+from log_monitor.models import Chunk, ChunkSummary, Episode, LogEvent
 from log_monitor.summarizer import Summarizer
 
 
@@ -38,7 +38,7 @@ All systems healthy.
     def sample_chunks(self) -> list[Chunk]:
         """Create sample chunks for testing."""
         event = LogEvent(
-            timestamp=datetime(2025, 11, 29, 10, 0, 0, tzinfo=timezone.utc),
+            timestamp=datetime(2025, 11, 29, 10, 0, 0, tzinfo=UTC),
             container="app",
             level="INFO",
             message="Test message",

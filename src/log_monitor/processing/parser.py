@@ -1,15 +1,13 @@
 """Log parsing and multi-line event reconstruction."""
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Any
 
 from log_monitor.models import LogEvent
 
-
 # Docker timestamp format: 2025-11-29T10:00:00.000000000Z
-DOCKER_TIMESTAMP_PATTERN = re.compile(
-    r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.?\d*Z?)\s*(.*)"
-)
+DOCKER_TIMESTAMP_PATTERN = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.?\d*Z?)\s*(.*)")
 
 # Log level patterns
 LOG_LEVEL_PATTERN = re.compile(
@@ -40,7 +38,7 @@ class LogParser:
             return []
 
         events: list[LogEvent] = []
-        current_event: dict | None = None
+        current_event: dict[str, Any] | None = None
 
         for container, line in lines:
             # Try to match timestamp (indicates new log entry)
@@ -69,7 +67,7 @@ class LogParser:
                     # Different container, treat as new event
                     events.append(self._finalize_event(current_event))
                     current_event = {
-                        "timestamp": datetime.now(timezone.utc),
+                        "timestamp": datetime.now(UTC),
                         "container": container,
                         "remainder": line,
                         "raw_lines": [line],
@@ -94,9 +92,9 @@ class LogParser:
         try:
             return datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
         except ValueError:
-            return datetime.now(timezone.utc)
+            return datetime.now(UTC)
 
-    def _finalize_event(self, event_data: dict) -> LogEvent:
+    def _finalize_event(self, event_data: dict[str, Any]) -> LogEvent:
         """Convert accumulated event data into LogEvent."""
         remainder = event_data["remainder"]
 

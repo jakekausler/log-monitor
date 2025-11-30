@@ -1,11 +1,11 @@
 """Unit tests for Docker log source (mocked)."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from log_monitor.config import DockerConfig, ContainersConfig
+from log_monitor.config import ContainersConfig, DockerConfig
 from log_monitor.sources.docker import DockerLogSource
 
 
@@ -15,9 +15,7 @@ class TestDockerLogSource:
     @pytest.fixture
     def docker_config(self) -> DockerConfig:
         """Create Docker config for testing."""
-        return DockerConfig(
-            containers=ContainersConfig(include=[], exclude=["watchtower"])
-        )
+        return DockerConfig(containers=ContainersConfig(include=[], exclude=["watchtower"]))
 
     @pytest.fixture
     def mock_docker_client(self) -> MagicMock:
@@ -46,8 +44,8 @@ class TestDockerLogSource:
         """Excluded containers are not queried."""
         with patch("docker.from_env", return_value=mock_docker_client):
             source = DockerLogSource(docker_config)
-            start = datetime(2025, 11, 29, 10, 0, 0, tzinfo=timezone.utc)
-            end = datetime(2025, 11, 29, 11, 0, 0, tzinfo=timezone.utc)
+            start = datetime(2025, 11, 29, 10, 0, 0, tzinfo=UTC)
+            end = datetime(2025, 11, 29, 11, 0, 0, tzinfo=UTC)
 
             logs = source.fetch_logs(start, end)
 
@@ -63,8 +61,8 @@ class TestDockerLogSource:
         """Logs are returned as (container, line) tuples."""
         with patch("docker.from_env", return_value=mock_docker_client):
             source = DockerLogSource(docker_config)
-            start = datetime(2025, 11, 29, 10, 0, 0, tzinfo=timezone.utc)
-            end = datetime(2025, 11, 29, 11, 0, 0, tzinfo=timezone.utc)
+            start = datetime(2025, 11, 29, 10, 0, 0, tzinfo=UTC)
+            end = datetime(2025, 11, 29, 11, 0, 0, tzinfo=UTC)
 
             logs = source.fetch_logs(start, end)
 
@@ -86,13 +84,9 @@ class TestDockerLogSource:
         assert "postgres" in containers
         assert "watchtower" not in containers
 
-    def test_include_filter_limits_containers(
-        self, mock_docker_client: MagicMock
-    ) -> None:
+    def test_include_filter_limits_containers(self, mock_docker_client: MagicMock) -> None:
         """Include filter limits which containers are queried."""
-        config = DockerConfig(
-            containers=ContainersConfig(include=["nginx"], exclude=[])
-        )
+        config = DockerConfig(containers=ContainersConfig(include=["nginx"], exclude=[]))
 
         with patch("docker.from_env", return_value=mock_docker_client):
             source = DockerLogSource(config)

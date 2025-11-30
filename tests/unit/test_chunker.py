@@ -1,11 +1,11 @@
 """Tests for token-safe chunking."""
 
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from log_monitor.config import ChunkingConfig
-from log_monitor.models import LogEvent, Episode, Chunk
+from log_monitor.models import Episode, LogEvent
 from log_monitor.processing.chunker import Chunker
 
 
@@ -20,33 +20,35 @@ class TestChunker:
     @pytest.fixture
     def make_episode(self):
         """Factory for creating test episodes."""
+
         def _make(
             event_count: int,
             container: str = "app",
             message_size: int = 50,
         ) -> Episode:
-            base = datetime(2025, 11, 29, 10, 0, 0, tzinfo=timezone.utc)
+            base = datetime(2025, 11, 29, 10, 0, 0, tzinfo=UTC)
             events = []
             for i in range(event_count):
                 msg = "x" * message_size
-                events.append(LogEvent(
-                    timestamp=base + timedelta(seconds=i),
-                    container=container,
-                    level="INFO",
-                    message=msg,
-                    raw_lines=[f"timestamp INFO {msg}"],
-                ))
+                events.append(
+                    LogEvent(
+                        timestamp=base + timedelta(seconds=i),
+                        container=container,
+                        level="INFO",
+                        message=msg,
+                        raw_lines=[f"timestamp INFO {msg}"],
+                    )
+                )
             return Episode(
                 events=events,
                 start_time=events[0].timestamp,
                 end_time=events[-1].timestamp,
                 container=container,
             )
+
         return _make
 
-    def test_single_episode_fits_in_chunk(
-        self, config: ChunkingConfig, make_episode
-    ) -> None:
+    def test_single_episode_fits_in_chunk(self, config: ChunkingConfig, make_episode) -> None:
         """Single small episode creates single chunk."""
         chunker = Chunker(config)
         episodes = [make_episode(5)]
@@ -56,9 +58,7 @@ class TestChunker:
         assert len(chunks) == 1
         assert len(chunks[0].episodes) == 1
 
-    def test_multiple_episodes_fit_in_chunk(
-        self, config: ChunkingConfig, make_episode
-    ) -> None:
+    def test_multiple_episodes_fit_in_chunk(self, config: ChunkingConfig, make_episode) -> None:
         """Multiple small episodes fit in single chunk."""
         chunker = Chunker(config)
         episodes = [make_episode(3) for _ in range(3)]
@@ -98,9 +98,7 @@ class TestChunker:
         assert len(chunks) == 1
         assert chunks[0].episodes[0].event_count == 20
 
-    def test_tracks_estimated_tokens(
-        self, config: ChunkingConfig, make_episode
-    ) -> None:
+    def test_tracks_estimated_tokens(self, config: ChunkingConfig, make_episode) -> None:
         """Chunks have estimated token counts."""
         chunker = Chunker(config)
         episodes = [make_episode(5)]
