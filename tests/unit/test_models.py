@@ -1,8 +1,10 @@
 """Tests for data models."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from log_monitor.models import Chunk, ChunkSummary, Episode, LogEvent
+import pytest
+
+from log_monitor.models import Chunk, ChunkSummary, DeduplicatedEpisode, Episode, LogEvent
 
 
 class TestLogEvent:
@@ -136,3 +138,74 @@ class TestChunkSummary:
         assert summary.summary == "System running normally"
         assert len(summary.incidents) == 1
         assert len(summary.warnings) == 1
+
+
+class TestDeduplicatedEpisode:
+    """Test deduplicated episode model."""
+
+    @pytest.fixture
+    def make_episode(self):
+        """Factory for creating test episodes."""
+        from datetime import UTC, datetime, timedelta
+
+        def _make(minutes_offset: int = 0, container: str = "app") -> Episode:
+            base = datetime(2025, 11, 29, 10, 0, 0, tzinfo=UTC)
+            start = base + timedelta(minutes=minutes_offset)
+            end = start + timedelta(seconds=30)
+            event = LogEvent(
+                timestamp=start,
+                container=container,
+                level="ERROR",
+                message="test error",
+                raw_lines=["test"],
+            )
+            return Episode(
+                events=[event],
+                start_time=start,
+                end_time=end,
+                container=container,
+            )
+
+        return _make
+
+    def test_from_single_creates_wrapper(self, make_episode) -> None:
+        """Single episode creates deduplicated wrapper with count 1."""
+        episode = make_episode()
+
+        deduped = DeduplicatedEpisode.from_single(episode)
+
+        assert deduped.occurrence_count == 1
+        assert deduped.representative is episode
+        assert deduped.first_occurrence == episode.start_time
+        assert deduped.last_occurrence == episode.end_time
+
+    def test_container_property_delegates(self, make_episode) -> None:
+        """Container property delegates to representative."""
+        episode = make_episode(container="nginx")
+
+        deduped = DeduplicatedEpisode.from_single(episode)
+
+        assert deduped.container == "nginx"
+
+    def test_events_property_delegates(self, make_episode) -> None:
+        """Events property delegates to representative."""
+        episode = make_episode()
+
+        deduped = DeduplicatedEpisode.from_single(episode)
+
+        assert deduped.events == episode.events
+
+    def test_is_duplicate_property(self, make_episode) -> None:
+        """is_duplicate returns True when count > 1."""
+        episode = make_episode()
+        single = DeduplicatedEpisode.from_single(episode)
+
+        assert single.is_duplicate is False
+
+        grouped = DeduplicatedEpisode(
+            representative=episode,
+            occurrence_count=5,
+            first_occurrence=episode.start_time,
+            last_occurrence=episode.end_time,
+        )
+        assert grouped.is_duplicate is True

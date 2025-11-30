@@ -41,6 +41,45 @@ class Episode:
 
 
 @dataclass
+class DeduplicatedEpisode:
+    """An episode or group of duplicate episodes.
+
+    Wraps one or more similar episodes, tracking occurrence count
+    and time range for grouped duplicates.
+    """
+
+    representative: Episode
+    occurrence_count: int
+    first_occurrence: datetime
+    last_occurrence: datetime
+
+    @property
+    def container(self) -> str:
+        """Container name (delegates to representative)."""
+        return self.representative.container
+
+    @property
+    def events(self) -> list[LogEvent]:
+        """Events from representative episode."""
+        return self.representative.events
+
+    @property
+    def is_duplicate(self) -> bool:
+        """True if this represents multiple occurrences."""
+        return self.occurrence_count > 1
+
+    @classmethod
+    def from_single(cls, episode: Episode) -> "DeduplicatedEpisode":
+        """Wrap a single non-duplicate episode."""
+        return cls(
+            representative=episode,
+            occurrence_count=1,
+            first_occurrence=episode.start_time,
+            last_occurrence=episode.end_time,
+        )
+
+
+@dataclass
 class Chunk:
     """A token-safe group of episodes for LLM processing."""
 
