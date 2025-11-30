@@ -1,4 +1,6 @@
 # Log Monitor Configuration
+# Copy this file to config.yaml and customize for your environment.
+# Environment variables can be used with ${VAR} or ${VAR:-default} syntax.
 
 # Docker source settings
 docker:
@@ -72,7 +74,8 @@ processing:
 # LLM settings
 llm:
   provider: openai
-  model: gpt-4o-mini
+  api_key: "${OPENAI_API_KEY}"  # Set in .env file or environment
+  model: "${LLM_MODEL:-gpt-4o-mini}"
   temperature: 0.3
   max_chunk_summary_tokens: 500
   max_daily_summary_tokens: 2000

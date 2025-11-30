@@ -47,6 +47,9 @@ htmlcov/
 # Secrets
 .env
 
+# Local config (use config.sample.yaml as template)
+config.yaml
+
 # Output
 summaries/
 *.log
