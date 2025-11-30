@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from log_monitor.config import ChunkingConfig
-from log_monitor.models import Episode, LogEvent
+from log_monitor.models import DeduplicatedEpisode, Episode, LogEvent
 from log_monitor.processing.chunker import Chunker
 
 
@@ -114,3 +114,72 @@ class TestChunker:
         chunks = chunker.chunk([])
 
         assert chunks == []
+
+
+class TestChunkerWithDeduplicatedEpisodes:
+    """Test chunking with deduplicated episodes."""
+
+    @pytest.fixture
+    def config(self) -> ChunkingConfig:
+        """Create chunking config for testing."""
+        return ChunkingConfig(max_tokens_per_chunk=1000, overlap_events=0)
+
+    @pytest.fixture
+    def make_deduped(self):
+        """Factory for creating deduplicated episodes."""
+
+        def _make(
+            event_count: int = 5,
+            container: str = "app",
+            occurrence_count: int = 1,
+        ) -> DeduplicatedEpisode:
+            base = datetime(2025, 11, 29, 10, 0, 0, tzinfo=UTC)
+            events = []
+            for i in range(event_count):
+                events.append(
+                    LogEvent(
+                        timestamp=base + timedelta(seconds=i),
+                        container=container,
+                        level="ERROR",
+                        message="x" * 50,
+                        raw_lines=["test"],
+                    )
+                )
+            episode = Episode(
+                events=events,
+                start_time=events[0].timestamp,
+                end_time=events[-1].timestamp,
+                container=container,
+            )
+            return DeduplicatedEpisode(
+                representative=episode,
+                occurrence_count=occurrence_count,
+                first_occurrence=episode.start_time,
+                last_occurrence=episode.end_time + timedelta(hours=occurrence_count),
+            )
+
+        return _make
+
+    def test_chunks_deduplicated_episodes(
+        self, config: ChunkingConfig, make_deduped
+    ) -> None:
+        """Chunker works with DeduplicatedEpisode input."""
+        chunker = Chunker(config)
+        episodes = [make_deduped(occurrence_count=5), make_deduped(occurrence_count=1)]
+
+        chunks = chunker.chunk_deduplicated(episodes)
+
+        assert len(chunks) >= 1
+        assert all(hasattr(c, 'deduplicated_episodes') for c in chunks)
+
+    def test_chunk_tracks_total_occurrences(
+        self, config: ChunkingConfig, make_deduped
+    ) -> None:
+        """Chunk tracks total occurrence count."""
+        chunker = Chunker(config)
+        episodes = [make_deduped(occurrence_count=5), make_deduped(occurrence_count=3)]
+
+        chunks = chunker.chunk_deduplicated(episodes)
+
+        total_occurrences = sum(c.total_occurrences for c in chunks)
+        assert total_occurrences == 8

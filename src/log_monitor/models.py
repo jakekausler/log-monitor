@@ -83,13 +83,23 @@ class DeduplicatedEpisode:
 class Chunk:
     """A token-safe group of episodes for LLM processing."""
 
-    episodes: list[Episode]
-    estimated_tokens: int
+    episodes: list[Episode] = field(default_factory=list)
+    deduplicated_episodes: list["DeduplicatedEpisode"] = field(default_factory=list)
+    estimated_tokens: int = 0
 
     @property
     def total_events(self) -> int:
         """Total events across all episodes."""
+        if self.deduplicated_episodes:
+            return sum(len(ep.events) for ep in self.deduplicated_episodes)
         return sum(ep.event_count for ep in self.episodes)
+
+    @property
+    def total_occurrences(self) -> int:
+        """Total occurrence count (for deduplicated chunks)."""
+        if self.deduplicated_episodes:
+            return sum(ep.occurrence_count for ep in self.deduplicated_episodes)
+        return len(self.episodes)
 
 
 @dataclass
