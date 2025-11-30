@@ -196,3 +196,38 @@ class TestConfigValidation:
 
         with pytest.raises(ConfigError, match="min_level"):
             load_config(config_path=config_file, env_path=env_file)
+
+
+class TestOutputFormatConfig:
+    """Tests for output format configuration."""
+
+    def test_default_format_is_markdown(self, tmp_path, monkeypatch):
+        """Default output format is markdown."""
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("llm:\n  api_key: ${OPENAI_API_KEY}")
+        env_file = tmp_path / ".env"
+        env_file.write_text("")
+
+        config = load_config(config_path=config_file, env_path=env_file)
+
+        assert config.output.format == "markdown"
+
+    def test_json_format_configurable(self, tmp_path, monkeypatch):
+        """Output format can be set to json."""
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("""
+llm:
+  api_key: ${OPENAI_API_KEY}
+output:
+  format: json
+""")
+        env_file = tmp_path / ".env"
+        env_file.write_text("")
+
+        config = load_config(config_path=config_file, env_path=env_file)
+
+        assert config.output.format == "json"

@@ -92,6 +92,7 @@ class OutputConfig:
 
     directory: str = "./summaries"
     filename_format: str = "{date}-homelab-summary.md"
+    format: str = "markdown"  # "markdown" or "json"
 
 
 @dataclass
@@ -173,6 +174,7 @@ def _build_config(data: dict[str, Any], api_key: str) -> Config:
     output = OutputConfig(
         directory=output_data.get("directory", "./summaries"),
         filename_format=output_data.get("filename_format", "{date}-homelab-summary.md"),
+        format=output_data.get("format", "markdown"),
     )
 
     return Config(
