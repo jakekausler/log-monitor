@@ -139,13 +139,37 @@ class OpenAIClient(LLMClient):
     def _format_chunk(self, chunk: Chunk) -> str:
         """Format chunk for LLM prompt."""
         lines = []
-        for episode in chunk.episodes:
-            lines.append(f"--- Episode ({episode.container}) ---")
-            for event in episode.events:
-                lines.append(
-                    f"[{event.timestamp.strftime('%H:%M:%S')}] " f"[{event.level}] {event.message}"
-                )
-            lines.append("")
+
+        # Handle deduplicated episodes if present
+        if chunk.deduplicated_episodes:
+            for deduped in chunk.deduplicated_episodes:
+                # Format header with occurrence info if duplicate
+                if deduped.is_duplicate:
+                    first_time = deduped.first_occurrence.strftime("%H:%M:%S")
+                    last_time = deduped.last_occurrence.strftime("%H:%M:%S")
+                    lines.append(
+                        f"--- Episode ({deduped.container}) "
+                        f"[Occurred {deduped.occurrence_count} times: {first_time} - {last_time}] ---"
+                    )
+                else:
+                    lines.append(f"--- Episode ({deduped.container}) ---")
+
+                for event in deduped.events:
+                    lines.append(
+                        f"[{event.timestamp.strftime('%H:%M:%S')}] "
+                        f"[{event.level}] {event.message}"
+                    )
+                lines.append("")
+        else:
+            # Original format for non-deduplicated episodes
+            for episode in chunk.episodes:
+                lines.append(f"--- Episode ({episode.container}) ---")
+                for event in episode.events:
+                    lines.append(
+                        f"[{event.timestamp.strftime('%H:%M:%S')}] " f"[{event.level}] {event.message}"
+                    )
+                lines.append("")
+
         return "\n".join(lines)
 
     def _format_chunk_summaries(self, summaries: list[ChunkSummary]) -> str:

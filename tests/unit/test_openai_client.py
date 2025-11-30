@@ -1,14 +1,14 @@
 """Tests for OpenAI LLM client."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from log_monitor.config import LLMConfig
 from log_monitor.llm.openai import OpenAIClient
-from log_monitor.models import Chunk, ChunkSummary, Episode, LogEvent
+from log_monitor.models import Chunk, ChunkSummary, DeduplicatedEpisode, Episode, LogEvent
 
 
 class TestOpenAIClient:
@@ -151,3 +151,84 @@ System mostly healthy with minor issues.
         assert "nginx" in formatted
         assert "ERROR" in formatted
         assert "Connection refused" in formatted
+
+
+class TestFormatDeduplicatedChunk:
+    """Test formatting of deduplicated episodes."""
+
+    @pytest.fixture
+    def client(self) -> OpenAIClient:
+        """Create client for testing."""
+        config = LLMConfig(
+            provider="openai",
+            api_key="test-key",
+            model="gpt-4o-mini",
+        )
+        with patch("openai.OpenAI"):
+            return OpenAIClient(config)
+
+    @pytest.fixture
+    def make_deduped(self):
+        """Factory for creating deduplicated episodes."""
+
+        def _make(
+            message: str = "Test error",
+            container: str = "app",
+            occurrence_count: int = 1,
+            minutes_offset: int = 0,
+        ) -> DeduplicatedEpisode:
+            base = datetime(2025, 11, 29, 10, 0, 0, tzinfo=UTC)
+            start = base + timedelta(minutes=minutes_offset)
+            event = LogEvent(
+                timestamp=start,
+                container=container,
+                level="ERROR",
+                message=message,
+                raw_lines=["test"],
+            )
+            episode = Episode(
+                events=[event],
+                start_time=start,
+                end_time=start + timedelta(seconds=30),
+                container=container,
+            )
+            return DeduplicatedEpisode(
+                representative=episode,
+                occurrence_count=occurrence_count,
+                first_occurrence=start,
+                last_occurrence=start + timedelta(hours=occurrence_count),
+            )
+
+        return _make
+
+    def test_format_single_occurrence(self, client: OpenAIClient, make_deduped) -> None:
+        """Single occurrence formats without occurrence metadata."""
+        chunk = Chunk(deduplicated_episodes=[make_deduped(occurrence_count=1)])
+
+        formatted = client._format_chunk(chunk)
+
+        assert "--- Episode (app) ---" in formatted
+        assert "Occurred" not in formatted
+
+    def test_format_multiple_occurrences(self, client: OpenAIClient, make_deduped) -> None:
+        """Multiple occurrences include count and time range."""
+        chunk = Chunk(deduplicated_episodes=[make_deduped(occurrence_count=5)])
+
+        formatted = client._format_chunk(chunk)
+
+        assert "Occurred 5 times" in formatted
+        assert "10:00:00" in formatted  # first occurrence time
+
+    def test_format_mixed_occurrences(self, client: OpenAIClient, make_deduped) -> None:
+        """Mix of single and multiple occurrences formats correctly."""
+        chunk = Chunk(
+            deduplicated_episodes=[
+                make_deduped(message="Single error", occurrence_count=1),
+                make_deduped(message="Repeated error", occurrence_count=10, minutes_offset=30),
+            ]
+        )
+
+        formatted = client._format_chunk(chunk)
+
+        assert "--- Episode (app) ---" in formatted
+        assert "Occurred 10 times" in formatted
