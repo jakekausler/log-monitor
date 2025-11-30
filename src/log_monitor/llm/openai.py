@@ -47,6 +47,30 @@ Include these sections:
 
 Be concise and actionable. Focus on what needs attention."""
 
+DAILY_JSON_SYSTEM_PROMPT = """You are a senior SRE creating a daily intelligence report for a homelab.
+
+Based on the chunk summaries provided, create a comprehensive daily report.
+
+IMPORTANT: Every incident, warning, and recovery MUST include the 'container' field with the exact source name.
+
+Respond with valid JSON in this exact format:
+{
+    "summary": "Overall system health assessment (2-3 sentences)",
+    "top_incidents": [
+        {"type": "error|failure|crash", "message": "description", "container": "source_name", "severity": "critical|high|medium|low"}
+    ],
+    "warnings": [
+        {"type": "warning|degradation", "message": "description", "container": "source_name"}
+    ],
+    "notable_recoveries": [
+        {"type": "recovery|success", "message": "description", "container": "source_name"}
+    ],
+    "patterns": ["Pattern 1", "Pattern 2"],
+    "investigation_suggestions": ["Suggestion 1", "Suggestion 2"]
+}
+
+Be concise and actionable. Focus on what needs attention."""
+
 
 class OpenAIClient(LLMClient):
     """OpenAI API client for log summarization."""
@@ -108,33 +132,64 @@ class OpenAIClient(LLMClient):
         self,
         chunk_summaries: list[ChunkSummary],
         date: str,
-    ) -> str:
+        output_format: str = "markdown",
+    ) -> str | dict:
         """Generate final daily summary from chunk summaries.
 
         Args:
             chunk_summaries: List of chunk summaries.
             date: Date being summarized (YYYY-MM-DD).
+            output_format: "markdown" or "json".
 
         Returns:
-            Markdown-formatted daily summary.
+            Markdown string or dict depending on output_format.
         """
         formatted_summaries = self._format_chunk_summaries(chunk_summaries)
 
-        response = self._client.chat.completions.create(
-            model=self.config.model,
-            messages=[
-                {"role": "system", "content": DAILY_SYSTEM_PROMPT},
+        if output_format == "json":
+            system_prompt = DAILY_JSON_SYSTEM_PROMPT
+            response_format = {"type": "json_object"}
+        else:
+            system_prompt = DAILY_SYSTEM_PROMPT
+            response_format = None
+
+        create_kwargs = {
+            "model": self.config.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
                 {
                     "role": "user",
                     "content": f"Create a daily report for {date}:\n\n{formatted_summaries}",
                 },
             ],
-            temperature=self.config.temperature,
-            max_tokens=self.config.max_daily_summary_tokens,
-        )
+            "temperature": self.config.temperature,
+            "max_tokens": self.config.max_daily_summary_tokens,
+        }
+
+        if response_format:
+            create_kwargs["response_format"] = response_format
+
+        response = self._client.chat.completions.create(**create_kwargs)
 
         content = response.choices[0].message.content
-        return content if content else ""
+        if content is None:
+            content = "{}" if output_format == "json" else ""
+
+        if output_format == "json":
+            try:
+                return json.loads(content)
+            except json.JSONDecodeError:
+                logger.warning("Failed to parse JSON daily summary: %s", content)
+                return {
+                    "summary": content,
+                    "top_incidents": [],
+                    "warnings": [],
+                    "notable_recoveries": [],
+                    "patterns": [],
+                    "investigation_suggestions": [],
+                }
+
+        return content
 
     def _format_chunk(self, chunk: Chunk) -> str:
         """Format chunk for LLM prompt."""

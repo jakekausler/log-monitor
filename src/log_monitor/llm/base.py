@@ -29,14 +29,16 @@ class LLMClient(ABC):
         self,
         chunk_summaries: list[ChunkSummary],
         date: str,
-    ) -> str:
+        output_format: str = "markdown",
+    ) -> str | dict:
         """Generate final daily summary from chunk summaries.
 
         Args:
             chunk_summaries: List of chunk summaries.
             date: Date being summarized (YYYY-MM-DD).
+            output_format: "markdown" or "json".
 
         Returns:
-            Markdown-formatted daily summary.
+            Markdown string or dict depending on output_format.
         """
         pass
