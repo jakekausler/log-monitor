@@ -1,8 +1,8 @@
 """Tests for config_resolver module."""
 
-import os
 import pytest
-from log_monitor.config_resolver import resolve_env_vars, ConfigResolverError
+
+from log_monitor.config_resolver import ConfigResolverError, resolve_env_vars
 
 
 class TestResolveEnvVars:
