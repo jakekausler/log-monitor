@@ -46,3 +46,13 @@ class TestResolveEnvVars:
         result = resolve_env_vars(config)
 
         assert result == {"optional": ""}
+
+    def test_raises_error_for_missing_required_var(self):
+        """${VAR} without default raises ConfigResolverError."""
+        config = {"api_key": "${MISSING_REQUIRED_VAR}"}
+
+        with pytest.raises(ConfigResolverError) as exc_info:
+            resolve_env_vars(config)
+
+        assert "MISSING_REQUIRED_VAR" in str(exc_info.value)
+        assert "not set" in str(exc_info.value)
