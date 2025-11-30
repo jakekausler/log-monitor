@@ -9,6 +9,7 @@ import click
 
 from log_monitor.config import ConfigError, load_config
 from log_monitor.llm.openai import OpenAIClient
+from log_monitor.output.email import EmailSender
 from log_monitor.output.markdown import MarkdownWriter
 from log_monitor.processing import Chunker, EpisodeBuilder, EpisodeDeduplicator, LogFilter, LogParser
 from log_monitor.sources.docker import DockerLogSource
@@ -87,6 +88,12 @@ def cli() -> None:
     default=None,
     help="Output format. Defaults to config setting or 'markdown'.",
 )
+@click.option(
+    "--email",
+    "send_email",
+    is_flag=True,
+    help="Send report via email (requires email config).",
+)
 def analyze(
     start: str | None,
     end: str | None,
@@ -97,6 +104,7 @@ def analyze(
     dry_run: bool,
     episode_limit: int | None,
     output_format: str | None,
+    send_email: bool,
 ) -> None:
     """Analyze Docker logs and generate summary.
 
@@ -285,6 +293,18 @@ def analyze(
             )
 
         click.echo(f"Summary written to: {output_path}")
+
+        # Send email if requested (only for markdown format)
+        if send_email and format_to_use == "markdown":
+            if config.email.enabled:
+                logger.info("Sending email report...")
+                email_sender = EmailSender(config.email)
+                email_sender.send(markdown_content=summary, date=date_str)
+                click.echo("Email sent successfully.")
+            else:
+                click.echo("Warning: --email specified but email not configured", err=True)
+        elif send_email and format_to_use == "json":
+            click.echo("Warning: --email not supported with JSON format", err=True)
 
     except ConfigError as e:
         click.echo(f"Configuration error: {e}", err=True)

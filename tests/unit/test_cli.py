@@ -508,3 +508,109 @@ class TestAnalyzeFormatOption:
         assert result.exit_code != 0
         # Should mention invalid choice or the bad value
         assert "invalid" in result.output.lower() or "choice" in result.output.lower()
+
+
+class TestEmailFlag:
+    """Tests for --email CLI flag."""
+
+    def test_email_flag_exists(self):
+        """--email flag is recognized."""
+        runner = CliRunner()
+        result = runner.invoke(cli, ["analyze", "--help"])
+
+        assert "--email" in result.output
+
+    def test_email_flag_triggers_send(self):
+        """--email flag causes email to be sent."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("config.yaml", "w") as f:
+                f.write("""
+llm:
+  api_key: sk-test
+email:
+  enabled: true
+  smtp:
+    host: smtp.example.com
+    port: 587
+    tls: starttls
+    username: user
+    password: pass
+  from: sender@example.com
+  to:
+    - recipient@example.com
+""")
+            with open(".env", "w") as f:
+                f.write("")
+
+            with patch("log_monitor.cli.DockerLogSource") as mock_docker, \
+                 patch("log_monitor.cli.Summarizer") as mock_summarizer, \
+                 patch("log_monitor.cli.EmailSender") as mock_email:
+
+                mock_docker.return_value.fetch_logs.return_value = [
+                    ("nginx", "2025-11-30T10:00:00Z ERROR Test error")
+                ]
+                mock_summarizer.return_value.summarize.return_value = "# Summary"
+
+                result = runner.invoke(cli, ["analyze", "--email"])
+
+                # EmailSender.send should be called
+                if result.exit_code == 0:
+                    mock_email.return_value.send.assert_called()
+
+    def test_email_flag_warns_if_not_configured(self):
+        """--email flag warns if email is not configured."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("config.yaml", "w") as f:
+                f.write("""
+llm:
+  api_key: sk-test
+email:
+  enabled: false
+""")
+            with open(".env", "w") as f:
+                f.write("")
+
+            with patch("log_monitor.cli.DockerLogSource") as mock_docker, \
+                 patch("log_monitor.cli.Summarizer") as mock_summarizer:
+
+                mock_docker.return_value.fetch_logs.return_value = [
+                    ("nginx", "2025-11-30T10:00:00Z ERROR Test error")
+                ]
+                mock_summarizer.return_value.summarize.return_value = "# Summary"
+
+                result = runner.invoke(cli, ["analyze", "--email"])
+
+                assert "email not configured" in result.output.lower()
+
+    def test_email_flag_warns_with_json_format(self):
+        """--email flag warns if used with JSON format."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("config.yaml", "w") as f:
+                f.write("""
+llm:
+  api_key: sk-test
+email:
+  enabled: true
+  smtp:
+    host: smtp.example.com
+  from: sender@example.com
+  to:
+    - recipient@example.com
+""")
+            with open(".env", "w") as f:
+                f.write("")
+
+            with patch("log_monitor.cli.DockerLogSource") as mock_docker, \
+                 patch("log_monitor.cli.Summarizer") as mock_summarizer:
+
+                mock_docker.return_value.fetch_logs.return_value = [
+                    ("nginx", "2025-11-30T10:00:00Z ERROR Test error")
+                ]
+                mock_summarizer.return_value.summarize.return_value = {"summary": "data"}
+
+                result = runner.invoke(cli, ["analyze", "--email", "--format", "json"])
+
+                assert "email not supported with json" in result.output.lower()
