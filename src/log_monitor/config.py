@@ -56,11 +56,20 @@ class ChunkingConfig:
 
 
 @dataclass
+class DeduplicationConfig:
+    """Configuration for episode deduplication."""
+
+    enabled: bool = True
+    min_occurrences: int = 2
+
+
+@dataclass
 class ProcessingConfig:
     """Processing configuration."""
 
     episode: EpisodeConfig = field(default_factory=EpisodeConfig)
     chunking: ChunkingConfig = field(default_factory=ChunkingConfig)
+    deduplication: DeduplicationConfig = field(default_factory=DeduplicationConfig)
 
 
 @dataclass
@@ -139,7 +148,12 @@ def _build_config(data: dict[str, Any], api_key: str) -> Config:
         max_tokens_per_chunk=chunking_data.get("max_tokens_per_chunk", 6000),
         overlap_events=chunking_data.get("overlap_events", 2),
     )
-    processing = ProcessingConfig(episode=episode, chunking=chunking)
+    dedup_data = processing_data.get("deduplication", {})
+    deduplication = DeduplicationConfig(
+        enabled=dedup_data.get("enabled", True),
+        min_occurrences=dedup_data.get("min_occurrences", 2),
+    )
+    processing = ProcessingConfig(episode=episode, chunking=chunking, deduplication=deduplication)
 
     # LLM config
     llm_data = data.get("llm", {})
