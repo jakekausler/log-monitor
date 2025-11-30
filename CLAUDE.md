@@ -156,9 +156,44 @@ Key dependencies and their purposes:
 
 ## Configuration
 
-Two configuration sources:
-1. `.env`: Secrets (OPENAI_API_KEY)
-2. `config.yaml`: All other settings
+Configuration is loaded from multiple sources and supports environment variable substitution.
+
+### Configuration Files
+
+- `config.sample.yaml` - Template config (checked into git)
+- `config.yaml` - Your local config (gitignored)
+- `.env` - Secrets and environment variables (gitignored)
+
+To get started:
+```bash
+cp config.sample.yaml config.yaml
+# Edit config.yaml with your settings
+```
+
+If `config.yaml` doesn't exist, the system will automatically fall back to `config.sample.yaml` with a warning.
+
+### Environment Variables in Config
+
+The config system supports environment variable substitution using shell-like syntax:
+
+- `${VAR}` - Required variable, errors if not set
+- `${VAR:-default}` - Optional variable with default value
+
+**Example:**
+```yaml
+llm:
+  api_key: "${OPENAI_API_KEY}"
+  model: "${LLM_MODEL:-gpt-4o-mini}"
+```
+
+Variables are resolved from:
+1. OS environment variables
+2. `.env` file (takes precedence)
+
+This allows you to:
+- Store secrets in `.env` file instead of config
+- Use different values in different environments
+- Share a common config with team-specific secrets
 
 Configuration is loaded in `config.py` and validated on startup.
 

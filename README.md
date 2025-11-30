@@ -30,21 +30,41 @@ uv sync
 
 ## Configuration
 
+### Quick Start
+
+1. **Copy the sample config:**
+   ```bash
+   cp config.sample.yaml config.yaml
+   ```
+
+2. **Create a `.env` file with your API key:**
+   ```bash
+   echo "OPENAI_API_KEY=your-key-here" > .env
+   ```
+
+3. **Customize `config.yaml` as needed**
+
+If you skip step 1, the system will automatically use `config.sample.yaml` with a warning.
+
 ### Environment Variables
 
-Create a `.env` file with your OpenAI API key:
-
-```bash
-cp .env.example .env
-# Edit .env with your API key
-```
-
 Required:
-- `OPENAI_API_KEY`: Your OpenAI API key
+- `OPENAI_API_KEY`: Your OpenAI API key (set in `.env` file or environment)
+
+Optional:
+- `LLM_MODEL`: Override the LLM model (defaults to `gpt-4o-mini`)
 
 ### Configuration File
 
-Edit `config.yaml` to customize behavior:
+The config file (`config.yaml`) supports environment variable substitution using `${VAR}` or `${VAR:-default}` syntax:
+
+```yaml
+llm:
+  api_key: "${OPENAI_API_KEY}"        # From .env or environment
+  model: "${LLM_MODEL:-gpt-4o-mini}"  # From .env or use default
+```
+
+Full configuration example:
 
 ```yaml
 # Container filtering
