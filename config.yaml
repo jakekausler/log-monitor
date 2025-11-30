@@ -8,7 +8,7 @@ docker:
 
 # Log filtering
 filters:
-  min_level: INFO    # Minimum level: DEBUG, INFO, WARN, ERROR
+  min_level: WARN    # Minimum level: DEBUG, INFO, WARN, ERROR
   exclude_patterns:  # Regex patterns to exclude
     - "health.?check"
     - "heartbeat"

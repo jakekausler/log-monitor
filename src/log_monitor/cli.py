@@ -66,6 +66,11 @@ def cli() -> None:
     is_flag=True,
     help="Enable verbose output.",
 )
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Show what would be sent to LLM without making API calls.",
+)
 def analyze(
     start: str | None,
     end: str | None,
@@ -73,6 +78,7 @@ def analyze(
     config_path: Path | None,
     env_path: Path | None,
     verbose: bool,
+    dry_run: bool,
 ) -> None:
     """Analyze Docker logs and generate summary.
 
@@ -117,7 +123,7 @@ def analyze(
         # Initialize components
         source = DockerLogSource(config.docker)
         parser = LogParser()
-        filter = LogFilter(config.filters)
+        log_filter = LogFilter(config.filters)
         episode_builder = EpisodeBuilder(config.processing.episode)
         chunker = Chunker(config.processing.chunking)
         llm_client = OpenAIClient(config.llm)
@@ -138,21 +144,46 @@ def analyze(
         events = parser.parse(raw_logs)
         logger.info("Parsed %d events", len(events))
 
-        logger.info("Filtering logs...")
-        filtered_events = filter.apply(events)
-        logger.info("Kept %d events after filtering", len(filtered_events))
+        # Build episodes first (before filtering) to preserve context
+        logger.info("Building episodes...")
+        all_episodes = episode_builder.build(events)
+        logger.info("Created %d episodes from all events", len(all_episodes))
 
-        if not filtered_events:
-            click.echo("No events remaining after filtering.")
+        # Filter at episode level - keep entire episode if it contains important events
+        # This preserves context (INFO logs around errors)
+        logger.info("Filtering episodes (keeping context around warnings/errors)...")
+        episodes = log_filter.apply_to_episodes(all_episodes)
+        logger.info(
+            "Kept %d episodes containing important events (from %d total)",
+            len(episodes),
+            len(all_episodes),
+        )
+
+        if not episodes:
+            click.echo("No episodes with important events found.")
             return
 
-        logger.info("Building episodes...")
-        episodes = episode_builder.build(filtered_events)
-        logger.info("Created %d episodes", len(episodes))
+        # Count events in filtered episodes for reporting
+        filtered_events = [e for ep in episodes for e in ep.events]
+        logger.info("Total events in filtered episodes: %d", len(filtered_events))
 
         logger.info("Chunking episodes...")
         chunks = chunker.chunk(episodes)
         logger.info("Created %d chunks", len(chunks))
+
+        # Dry run mode - show what would be sent without calling LLM
+        if dry_run:
+            _print_dry_run_output(
+                raw_logs=raw_logs,
+                events=events,
+                all_episodes=all_episodes,
+                filtered_episodes=episodes,
+                chunks=chunks,
+                config=config,
+                start_time=start_time,
+                end_time=end_time,
+            )
+            return
 
         # Summarize
         logger.info("Generating summary with LLM...")
@@ -178,6 +209,90 @@ def analyze(
         logger.exception("Error during analysis")
         click.echo(f"Error: {e}", err=True)
         sys.exit(1)
+
+
+def _print_dry_run_output(
+    raw_logs: list[str],
+    events: list,
+    all_episodes: list,
+    filtered_episodes: list,
+    chunks: list,
+    config,
+    start_time,
+    end_time,
+) -> None:
+    """Print dry-run output showing what would be sent to LLM."""
+    from log_monitor.models import Chunk, Episode
+
+    # Calculate totals
+    total_tokens = sum(c.estimated_tokens for c in chunks)
+    events_in_filtered = [e for ep in filtered_episodes for e in ep.events]
+    containers = list(set(e.container for e in events_in_filtered))
+
+    # Header
+    click.echo("=" * 70)
+    click.echo("DRY RUN - No LLM calls will be made")
+    click.echo("=" * 70)
+    click.echo()
+
+    # Pipeline statistics
+    click.echo("## Pipeline Statistics")
+    click.echo(f"  Time window: {start_time.isoformat()} to {end_time.isoformat()}")
+    click.echo(f"  Raw log lines: {len(raw_logs):,}")
+    click.echo(f"  Parsed events: {len(events):,}")
+    click.echo(f"  Episodes (all): {len(all_episodes):,}")
+    click.echo(f"  Episodes with warnings/errors: {len(filtered_episodes):,} (kept {len(filtered_episodes)/len(all_episodes)*100:.1f}%)" if all_episodes else "  Episodes kept: 0")
+    click.echo(f"  Events in kept episodes: {len(events_in_filtered):,} (includes context)")
+    click.echo(f"  Chunks created: {len(chunks):,}")
+    click.echo(f"  Total estimated tokens: {total_tokens:,}")
+    click.echo(f"  Containers: {', '.join(containers) or 'none'}")
+    click.echo()
+
+    # LLM configuration
+    click.echo("## LLM Configuration")
+    click.echo(f"  Provider: {config.llm.provider}")
+    click.echo(f"  Model: {config.llm.model}")
+    click.echo(f"  Max tokens/chunk summary: {config.llm.max_chunk_summary_tokens}")
+    click.echo(f"  Max tokens/daily summary: {config.llm.max_daily_summary_tokens}")
+    click.echo()
+
+    # Cost estimate (rough, based on gpt-4o-mini pricing)
+    input_tokens = total_tokens + (len(chunks) * 500)  # logs + system prompts
+    output_tokens = len(chunks) * config.llm.max_chunk_summary_tokens + config.llm.max_daily_summary_tokens
+    # gpt-4o-mini: $0.15/1M input, $0.60/1M output
+    estimated_cost = (input_tokens * 0.15 / 1_000_000) + (output_tokens * 0.60 / 1_000_000)
+    click.echo("## Estimated Cost (gpt-4o-mini)")
+    click.echo(f"  Input tokens: ~{input_tokens:,}")
+    click.echo(f"  Output tokens: ~{output_tokens:,}")
+    click.echo(f"  Estimated cost: ~${estimated_cost:.4f}")
+    click.echo()
+
+    # Show chunk breakdown
+    click.echo("## Chunk Breakdown")
+    for i, chunk in enumerate(chunks, 1):
+        click.echo(f"  Chunk {i}: {len(chunk.episodes)} episodes, {chunk.total_events} events, ~{chunk.estimated_tokens:,} tokens")
+    click.echo()
+
+    # Show what would be sent to LLM for first chunk (preview)
+    if chunks:
+        click.echo("## Preview: First Chunk Content (what would be sent to LLM)")
+        click.echo("-" * 70)
+        chunk = chunks[0]
+        for episode in chunk.episodes:
+            click.echo(f"--- Episode ({episode.container}) ---")
+            for event in episode.events:
+                click.echo(
+                    f"[{event.timestamp.strftime('%H:%M:%S')}] "
+                    f"[{event.level}] {event.message[:200]}{'...' if len(event.message) > 200 else ''}"
+                )
+            click.echo()
+        click.echo("-" * 70)
+
+        if len(chunks) > 1:
+            click.echo(f"\n(+ {len(chunks) - 1} more chunks not shown)")
+
+    click.echo()
+    click.echo("To run the full analysis, remove the --dry-run flag.")
 
 
 def parse_time_window(

@@ -9,8 +9,10 @@ Log Monitor fetches container logs, processes them into meaningful episodes, and
 - **Docker Log Collection**: Fetches logs from Docker containers with time-based filtering
 - **Multi-line Reconstruction**: Correctly handles stack traces and JSON payloads
 - **Smart Filtering**: Filter by log level and exclude noise patterns
+- **Context-Aware Episode Filtering**: Keeps entire episodes containing warnings/errors, preserving surrounding INFO logs for context
 - **Episode Grouping**: Groups related log events for coherent analysis
 - **LLM Summarization**: Two-pass summarization (chunk → daily) for comprehensive reports
+- **Dry Run Mode**: Preview what would be sent to the LLM with cost estimates
 - **Extensible Architecture**: Ready for additional log sources and LLM providers
 
 ## Installation
@@ -105,6 +107,20 @@ uv run log-monitor analyze --containers nginx,postgres
 uv run log-monitor analyze -v
 ```
 
+### Dry Run Mode
+
+Preview what would be sent to the LLM without making API calls:
+
+```bash
+uv run log-monitor analyze --dry-run
+```
+
+This shows:
+- Pipeline statistics (raw logs → parsed → episodes → chunks)
+- Episode filtering results (how many episodes contain warnings/errors)
+- Token counts and estimated costs
+- Preview of the first chunk content
+
 ### Configuration Commands
 
 ```bash
@@ -140,10 +156,14 @@ Each summary includes:
 Raw Docker Logs
     ↓
 Parse & Reconstruct Multi-line Events
-    ↓
-Filter by Level & Patterns
+(handles ANSI colors, multiple timestamp formats)
     ↓
 Group into Episodes
+(by container + time proximity)
+    ↓
+Filter Episodes
+(keep entire episode if any event is WARN/ERROR,
+ preserving INFO context around errors)
     ↓
 Chunk for Token Limits
     ↓
@@ -153,6 +173,16 @@ LLM: Create Daily Summary
     ↓
 Markdown Report
 ```
+
+### Context-Aware Filtering
+
+Unlike simple log level filtering that drops all INFO logs, Log Monitor uses episode-aware filtering:
+
+1. **All logs are first grouped into episodes** based on container and time proximity
+2. **Episodes are kept if they contain any WARN/ERROR** events
+3. **The entire episode is preserved**, including INFO logs that provide context
+
+This means when you see an error like "Failed to authenticate", you also see the INFO logs before and after it that explain what was happening.
 
 ## Development
 

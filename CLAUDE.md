@@ -43,8 +43,13 @@ src/log_monitor/
 
 ### Processing Pipeline
 1. **Parser**: Reconstructs multi-line logs using timestamp detection
-2. **Filter**: Removes noise before expensive LLM calls
-3. **Episode Builder**: Groups related events for coherent summaries
+   - Handles ANSI color codes (strips them)
+   - Supports multiple timestamp formats (Docker ISO, space-separated)
+   - Extracts log levels from various positions in the line
+2. **Episode Builder**: Groups related events by container and time proximity
+3. **Filter**: Episode-aware filtering that keeps entire episodes if they contain WARN/ERROR
+   - Preserves INFO context around errors
+   - `apply()` for event-level filtering, `apply_to_episodes()` for episode-level
 4. **Chunker**: Packs episodes into token-safe chunks, never splitting episodes
 
 ### Two-Pass Summarization
@@ -72,6 +77,8 @@ src/log_monitor/
 Filter logic is in `src/log_monitor/processing/filters.py`:
 - Log level hierarchy defined in `LEVEL_HIERARCHY`
 - Patterns are compiled regex applied to message content
+- `apply_to_episodes()`: Episode-aware filtering (keeps whole episode if any event matches)
+- `_is_important()`: Determines if an event triggers episode retention
 
 ### Changing Output Format
 

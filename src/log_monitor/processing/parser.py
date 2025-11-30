@@ -6,12 +6,25 @@ from typing import Any
 
 from log_monitor.models import LogEvent
 
+# ANSI escape code pattern for stripping color codes
+ANSI_ESCAPE_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
+
 # Docker timestamp format: 2025-11-29T10:00:00.000000000Z
 DOCKER_TIMESTAMP_PATTERN = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.?\d*Z?)\s*(.*)")
 
-# Log level patterns
+# Alternative timestamp format: 2025-11-29 10:00:00.000 (space-separated, used by some apps)
+ALT_TIMESTAMP_PATTERN = re.compile(r"^(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.?\d*)\s*(.*)")
+
+# Log level patterns - matches level at start
 LOG_LEVEL_PATTERN = re.compile(
     r"^(DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\b\s*(.*)",
+    re.IGNORECASE,
+)
+
+# Log level after timestamp pattern (e.g., "2025-11-29 18:57:13.734 ERROR (MainThread)")
+LOG_LEVEL_AFTER_TS_PATTERN = re.compile(
+    r"^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.?\d*\s+"
+    r"(DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\b\s*(.*)",
     re.IGNORECASE,
 )
 
@@ -41,8 +54,13 @@ class LogParser:
         current_event: dict[str, Any] | None = None
 
         for container, line in lines:
+            # Strip ANSI color codes
+            clean_line = ANSI_ESCAPE_PATTERN.sub("", line)
+
             # Try to match timestamp (indicates new log entry)
-            ts_match = DOCKER_TIMESTAMP_PATTERN.match(line)
+            ts_match = DOCKER_TIMESTAMP_PATTERN.match(clean_line)
+            if not ts_match:
+                ts_match = ALT_TIMESTAMP_PATTERN.match(clean_line)
 
             if ts_match:
                 # Save previous event if exists
@@ -83,11 +101,24 @@ class LogParser:
         """Parse Docker timestamp string to datetime."""
         # Handle nanosecond precision by truncating
         # Docker: 2025-11-29T10:00:00.000000000Z
+        # Alt:    2025-11-29 10:00:00.000
+        ts_str = ts_str.strip()
+
+        # Convert space-separated to ISO format
+        if " " in ts_str and "T" not in ts_str:
+            ts_str = ts_str.replace(" ", "T")
+
         if "." in ts_str:
             base, frac = ts_str.split(".")
             # Keep only 6 digits for microseconds
             frac = frac.rstrip("Z")[:6].ljust(6, "0")
-            ts_str = f"{base}.{frac}Z"
+            ts_str = f"{base}.{frac}"
+            if not ts_str.endswith("Z") and "+" not in ts_str:
+                ts_str += "+00:00"
+            else:
+                ts_str = ts_str.replace("Z", "+00:00")
+        elif not ts_str.endswith("Z") and "+" not in ts_str:
+            ts_str += "+00:00"
 
         try:
             return datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
@@ -98,14 +129,20 @@ class LogParser:
         """Convert accumulated event data into LogEvent."""
         remainder = event_data["remainder"]
 
-        # Try to extract log level
+        # Try to extract log level - first at start of line
         level_match = LOG_LEVEL_PATTERN.match(remainder)
         if level_match:
             level = level_match.group(1).upper()
             message = level_match.group(2)
         else:
-            level = "INFO"
-            message = remainder
+            # Try pattern with timestamp prefix (e.g., "2025-11-29 18:57:13.734 ERROR ...")
+            level_match = LOG_LEVEL_AFTER_TS_PATTERN.match(remainder)
+            if level_match:
+                level = level_match.group(1).upper()
+                message = level_match.group(2)
+            else:
+                level = "INFO"
+                message = remainder
 
         # Include continuation lines in message
         if len(event_data["raw_lines"]) > 1:

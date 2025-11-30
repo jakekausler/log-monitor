@@ -3,7 +3,7 @@
 import re
 
 from log_monitor.config import FiltersConfig
-from log_monitor.models import LogEvent
+from log_monitor.models import Episode, LogEvent
 
 # Log level hierarchy (higher number = more severe)
 LEVEL_HIERARCHY = {
@@ -23,6 +23,7 @@ class LogFilter:
     Supports:
     - Minimum log level filtering
     - Regex pattern exclusion
+    - Episode-aware filtering (keeps context around important events)
     """
 
     def __init__(self, config: FiltersConfig) -> None:
@@ -49,6 +50,44 @@ class LogFilter:
             Filtered list of events.
         """
         return [e for e in events if self._should_keep(e)]
+
+    def apply_to_episodes(self, episodes: list[Episode]) -> list[Episode]:
+        """Filter episodes, keeping entire episode if any event is important.
+
+        This provides context around warnings/errors by preserving
+        surrounding log events within the same episode.
+
+        Args:
+            episodes: List of episodes to filter.
+
+        Returns:
+            Episodes containing at least one important event.
+        """
+        return [ep for ep in episodes if self._episode_has_important_event(ep)]
+
+    def _episode_has_important_event(self, episode: Episode) -> bool:
+        """Check if episode contains at least one event meeting filter criteria."""
+        for event in episode.events:
+            if self._is_important(event):
+                return True
+        return False
+
+    def _is_important(self, event: LogEvent) -> bool:
+        """Check if event meets the importance criteria (level filter).
+
+        Note: Exclude patterns still apply - we don't want noisy errors.
+        """
+        # Check log level meets minimum
+        event_level = LEVEL_HIERARCHY.get(event.level.upper(), 1)
+        if event_level < self.min_level_value:
+            return False
+
+        # Check exclude patterns - excluded events are never important
+        for pattern in self.exclude_patterns:
+            if pattern.search(event.message):
+                return False
+
+        return True
 
     def _should_keep(self, event: LogEvent) -> bool:
         """Check if event passes all filters."""
