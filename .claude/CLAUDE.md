@@ -1,0 +1,135 @@
+# Log Monitor - AI Assistant Context
+
+This document provides context for AI assistants working on this codebase.
+
+## Project Overview
+
+Log Monitor is a CLI tool that:
+1. Fetches Docker container logs for a time window
+2. Parses and reconstructs multi-line events (stack traces, JSON)
+3. Filters noise and groups events into episodes
+4. Uses OpenAI to generate intelligent summaries
+5. Outputs markdown reports
+
+## Architecture
+
+```
+src/log_monitor/
+├── cli.py           # Click CLI entry point
+├── config.py        # Configuration loading (.env + YAML)
+├── models.py        # Data models (LogEvent, Episode, Chunk)
+├── summarizer.py    # Orchestrates LLM summarization
+├── sources/         # Log source adapters
+│   ├── base.py      # Abstract LogSource interface
+│   └── docker.py    # Docker implementation
+├── processing/      # Log processing pipeline
+│   ├── parser.py    # Multi-line reconstruction
+│   ├── filters.py   # Level and pattern filtering
+│   ├── episode.py   # Episode grouping
+│   └── chunker.py   # Token-safe chunking
+├── llm/             # LLM abstraction
+│   ├── base.py      # Abstract LLMClient interface
+│   └── openai.py    # OpenAI implementation
+└── output/          # Report generation
+    └── markdown.py  # Markdown formatting
+```
+
+## Key Design Decisions
+
+### Extensibility
+- Abstract `LogSource` interface allows adding journald, Loki, etc.
+- Abstract `LLMClient` interface allows adding Anthropic, Ollama, etc.
+- Configuration-driven behavior for easy customization
+
+### Processing Pipeline
+1. **Parser**: Reconstructs multi-line logs using timestamp detection
+2. **Filter**: Removes noise before expensive LLM calls
+3. **Episode Builder**: Groups related events for coherent summaries
+4. **Chunker**: Packs episodes into token-safe chunks, never splitting episodes
+
+### Two-Pass Summarization
+1. First pass: Summarize each chunk independently (parallel-friendly)
+2. Second pass: Combine chunk summaries into daily report
+
+## Common Tasks
+
+### Adding a New Log Source
+
+1. Create `src/log_monitor/sources/newname.py`
+2. Implement `LogSource` interface with `fetch_logs()` and `list_containers()`
+3. Add configuration in `config.py`
+4. Add tests in `tests/unit/test_newname_source.py`
+
+### Adding a New LLM Provider
+
+1. Create `src/log_monitor/llm/newname.py`
+2. Implement `LLMClient` interface
+3. Add provider selection in `config.py`
+4. Update CLI to use new provider based on config
+
+### Modifying Filters
+
+Filter logic is in `src/log_monitor/processing/filters.py`:
+- Log level hierarchy defined in `LEVEL_HIERARCHY`
+- Patterns are compiled regex applied to message content
+
+### Changing Output Format
+
+Output logic is in `src/log_monitor/output/markdown.py`:
+- `_build_header()`: Metadata at top of report
+- `_build_footer()`: Generation info at bottom
+- Main content comes from LLM
+
+## Testing
+
+```bash
+# Run all tests
+uv run pytest
+
+# Run with verbose output
+uv run pytest -v
+
+# Run specific test file
+uv run pytest tests/unit/test_parser.py
+
+# Run with coverage
+uv run pytest --cov=log_monitor --cov-report=html
+```
+
+### Test Structure
+- `tests/unit/`: Unit tests with mocked dependencies
+- `tests/integration/`: Integration tests (may require Docker)
+- `tests/fixtures/`: Sample data for tests
+
+## Dependencies
+
+Key dependencies and their purposes:
+- `click`: CLI framework
+- `python-dotenv`: Load .env files
+- `pyyaml`: Parse config.yaml
+- `docker`: Docker SDK for fetching logs
+- `openai`: OpenAI API client
+- `tiktoken`: Token counting for chunking
+
+## Configuration
+
+Two configuration sources:
+1. `.env`: Secrets (OPENAI_API_KEY)
+2. `config.yaml`: All other settings
+
+Configuration is loaded in `config.py` and validated on startup.
+
+## Error Handling
+
+- Configuration errors fail fast with clear messages
+- Docker/API errors are logged but don't crash (continues with other containers)
+- LLM errors trigger retries (handled by OpenAI SDK)
+
+## Future Considerations
+
+Planned but not yet implemented:
+- Additional log sources (journald, Loki, syslog)
+- Additional LLM providers (Anthropic, Ollama)
+- Persistent event storage (SQLite/JSONL)
+- Notification integrations (Slack, Discord)
+- Scheduling daemon mode
