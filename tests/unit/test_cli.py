@@ -2,11 +2,13 @@
 
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 from click.testing import CliRunner
 
 from log_monitor.cli import cli, parse_datetime, parse_time_window
+from log_monitor.models import Chunk, Episode, LogEvent
 
 
 class TestTimeWindowParsing:
@@ -141,3 +143,230 @@ filters:
         assert result.exit_code == 0
         assert "gpt-4o" in result.output
         assert "WARN" in result.output
+
+    def test_analyze_help_shows_options(self, runner: CliRunner) -> None:
+        """analyze --help shows all options including episode-limit and dry-run."""
+        result = runner.invoke(cli, ["analyze", "--help"])
+
+        assert result.exit_code == 0
+        assert "--dry-run" in result.output
+        assert "--episode-limit" in result.output
+        assert "--start" in result.output
+        assert "--end" in result.output
+        assert "--containers" in result.output
+
+
+class TestAnalyzeCommand:
+    """Test analyze command with mocked dependencies."""
+
+    @pytest.fixture
+    def runner(self) -> CliRunner:
+        """Create CLI runner."""
+        return CliRunner()
+
+    @pytest.fixture
+    def mock_config_env(self, tmp_path: Path) -> tuple[Path, Path]:
+        """Create mock config and env files."""
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text(
+            """
+docker:
+  containers:
+    include: []
+    exclude: []
+filters:
+  min_level: WARN
+  exclude_patterns: []
+  importance_keywords: []
+llm:
+  model: gpt-4o-mini
+"""
+        )
+        env_file = tmp_path / ".env"
+        env_file.write_text("OPENAI_API_KEY=sk-test")
+        return config_file, env_file
+
+    @pytest.fixture
+    def sample_events(self) -> list[LogEvent]:
+        """Create sample log events."""
+        now = datetime.now(UTC)
+        return [
+            LogEvent(
+                timestamp=now,
+                container="test-app",
+                level="ERROR",
+                message="Test error message",
+                raw_lines=["2025-11-29T10:00:00Z ERROR Test error message"],
+            ),
+            LogEvent(
+                timestamp=now,
+                container="test-app",
+                level="INFO",
+                message="Test info message",
+                raw_lines=["2025-11-29T10:00:01Z INFO Test info message"],
+            ),
+        ]
+
+    @pytest.fixture
+    def sample_episodes(self, sample_events: list[LogEvent]) -> list[Episode]:
+        """Create sample episodes."""
+        return [
+            Episode(
+                container="test-app",
+                start_time=sample_events[0].timestamp,
+                end_time=sample_events[-1].timestamp,
+                events=sample_events,
+            ),
+            Episode(
+                container="test-app",
+                start_time=sample_events[0].timestamp,
+                end_time=sample_events[-1].timestamp,
+                events=sample_events,
+            ),
+            Episode(
+                container="test-app",
+                start_time=sample_events[0].timestamp,
+                end_time=sample_events[-1].timestamp,
+                events=sample_events,
+            ),
+        ]
+
+    @patch("log_monitor.cli.DockerLogSource")
+    @patch("log_monitor.cli.LogParser")
+    @patch("log_monitor.cli.EpisodeBuilder")
+    @patch("log_monitor.cli.LogFilter")
+    @patch("log_monitor.cli.Chunker")
+    def test_dry_run_shows_statistics(
+        self,
+        mock_chunker_cls: MagicMock,
+        mock_filter_cls: MagicMock,
+        mock_episode_cls: MagicMock,
+        mock_parser_cls: MagicMock,
+        mock_source_cls: MagicMock,
+        runner: CliRunner,
+        mock_config_env: tuple[Path, Path],
+        sample_events: list[LogEvent],
+        sample_episodes: list[Episode],
+    ) -> None:
+        """--dry-run shows pipeline statistics without calling LLM."""
+        config_file, env_file = mock_config_env
+
+        # Setup mocks
+        mock_source = MagicMock()
+        mock_source.fetch_logs.return_value = [
+            ("test-app", "2025-11-29T10:00:00Z ERROR Test error")
+        ]
+        mock_source_cls.return_value = mock_source
+
+        mock_parser = MagicMock()
+        mock_parser.parse.return_value = sample_events
+        mock_parser_cls.return_value = mock_parser
+
+        mock_episode = MagicMock()
+        mock_episode.build.return_value = sample_episodes
+        mock_episode_cls.return_value = mock_episode
+
+        mock_filter = MagicMock()
+        mock_filter.apply_to_episodes.return_value = sample_episodes
+        mock_filter_cls.return_value = mock_filter
+
+        mock_chunk = Chunk(
+            episodes=sample_episodes[:1],
+            estimated_tokens=1000,
+        )
+        mock_chunker = MagicMock()
+        mock_chunker.chunk.return_value = [mock_chunk]
+        mock_chunker_cls.return_value = mock_chunker
+
+        result = runner.invoke(
+            cli,
+            [
+                "analyze",
+                "--dry-run",
+                "--config",
+                str(config_file),
+                "--env",
+                str(env_file),
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert "DRY RUN" in result.output
+        assert "Pipeline Statistics" in result.output
+        assert "LLM Configuration" in result.output
+        assert "Estimated Cost" in result.output
+        assert "Chunk Breakdown" in result.output
+
+    @patch("log_monitor.cli.DockerLogSource")
+    @patch("log_monitor.cli.LogParser")
+    @patch("log_monitor.cli.EpisodeBuilder")
+    @patch("log_monitor.cli.LogFilter")
+    @patch("log_monitor.cli.Chunker")
+    def test_episode_limit_restricts_episodes(
+        self,
+        mock_chunker_cls: MagicMock,
+        mock_filter_cls: MagicMock,
+        mock_episode_cls: MagicMock,
+        mock_parser_cls: MagicMock,
+        mock_source_cls: MagicMock,
+        runner: CliRunner,
+        mock_config_env: tuple[Path, Path],
+        sample_events: list[LogEvent],
+        sample_episodes: list[Episode],
+    ) -> None:
+        """--episode-limit restricts number of episodes processed."""
+        config_file, env_file = mock_config_env
+
+        # Setup mocks
+        mock_source = MagicMock()
+        mock_source.fetch_logs.return_value = [
+            ("test-app", "2025-11-29T10:00:00Z ERROR Test error")
+        ]
+        mock_source_cls.return_value = mock_source
+
+        mock_parser = MagicMock()
+        mock_parser.parse.return_value = sample_events
+        mock_parser_cls.return_value = mock_parser
+
+        mock_episode = MagicMock()
+        mock_episode.build.return_value = sample_episodes  # 3 episodes
+        mock_episode_cls.return_value = mock_episode
+
+        mock_filter = MagicMock()
+        mock_filter.apply_to_episodes.return_value = sample_episodes  # 3 episodes
+        mock_filter_cls.return_value = mock_filter
+
+        # Track what gets passed to chunker
+        chunks_received = []
+
+        def capture_chunk(episodes):
+            chunks_received.append(len(episodes))
+            return [
+                Chunk(
+                    episodes=episodes,
+                    estimated_tokens=500,
+                )
+            ]
+
+        mock_chunker = MagicMock()
+        mock_chunker.chunk.side_effect = capture_chunk
+        mock_chunker_cls.return_value = mock_chunker
+
+        result = runner.invoke(
+            cli,
+            [
+                "analyze",
+                "--dry-run",
+                "--episode-limit",
+                "1",
+                "--config",
+                str(config_file),
+                "--env",
+                str(env_file),
+            ],
+        )
+
+        assert result.exit_code == 0
+        # Chunker should receive only 1 episode (limited from 3)
+        assert chunks_received == [1]
+        assert "Limited to 1 episodes" in result.output or "1 episodes" in result.output

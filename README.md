@@ -125,6 +125,18 @@ This shows:
 - Token counts and estimated costs
 - Preview of the first chunk content
 
+### Testing with Limited Episodes
+
+For testing LLM integration without processing all episodes:
+
+```bash
+# Process only 1 episode (useful for testing)
+uv run log-monitor analyze --episode-limit 1
+
+# Combine with dry-run to preview
+uv run log-monitor analyze --episode-limit 1 --dry-run
+```
+
 ### Configuration Commands
 
 ```bash
