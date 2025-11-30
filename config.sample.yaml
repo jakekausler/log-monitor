@@ -109,3 +109,17 @@ output:
   directory: ./summaries
   filename_format: "{date}-homelab-summary.md"
   format: markdown  # "markdown" or "json"
+
+# Email notifications
+email:
+  enabled: false
+  smtp:
+    host: "${SMTP_HOST:-smtp.gmail.com}"
+    port: 587
+    tls: starttls    # "starttls", "ssl", or "none"
+    username: "${SMTP_USER}"
+    password: "${SMTP_PASSWORD}"
+  from: "homelab-monitor@example.com"
+  to:
+    - "admin@example.com"
+  subject_format: "Homelab Log Summary - {date}"

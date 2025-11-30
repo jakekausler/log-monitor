@@ -36,7 +36,8 @@ src/log_monitor/
 │   └── openai.py    # OpenAI implementation
 └── output/          # Report generation
     ├── markdown.py  # Markdown formatting
-    └── json.py      # JSON formatting
+    ├── json.py      # JSON formatting
+    └── email.py     # Email notifications with HTML conversion
 ```
 
 ## Key Design Decisions
@@ -248,6 +249,56 @@ output:
 
 CLI `--format` option overrides config file setting.
 
+### Email Notifications
+
+Send reports via email after generation. Only supports markdown format.
+
+**CLI Usage:**
+```bash
+# Send report via email
+log-monitor analyze --email
+
+# Works with other options
+log-monitor analyze --email --start yesterday --containers nginx
+```
+
+**Configuration in `config.yaml`:**
+```yaml
+email:
+  enabled: true
+  smtp:
+    host: smtp.gmail.com
+    port: 587
+    tls: starttls    # starttls, ssl, or none
+    username: "${SMTP_USER}"
+    password: "${SMTP_PASSWORD}"
+  from: "homelab@example.com"
+  to:
+    - "admin@example.com"
+  subject_format: "Homelab Log Summary - {date}"
+```
+
+**TLS Modes:**
+- `starttls` - Start unencrypted, upgrade to TLS (port 587, default for Gmail)
+- `ssl` - Implicit TLS from start (port 465)
+- `none` - No encryption (local SMTP servers only)
+
+**Gmail Setup:**
+1. Enable 2-factor authentication on your Google account
+2. Generate an App Password at https://myaccount.google.com/apppasswords
+3. Use the App Password as `${SMTP_PASSWORD}` in your `.env` file
+
+**Implementation:**
+- Located in `src/log_monitor/output/email.py`
+- Converts markdown to HTML using the `markdown` library
+- Sends multipart email with both plain text and HTML versions
+- Styled HTML with responsive CSS for good email client compatibility
+
+**Notes:**
+- Email only works with markdown format (warns if used with JSON)
+- Warns if `--email` used but email not configured
+- Email is sent after file output completes
+
 ## Testing
 
 ```bash
@@ -278,6 +329,7 @@ Key dependencies and their purposes:
 - `docker`: Docker SDK for fetching logs
 - `openai`: OpenAI API client
 - `tiktoken`: Token counting for chunking
+- `markdown`: Markdown to HTML conversion for email notifications
 
 ## Configuration
 
@@ -334,5 +386,5 @@ Planned but not yet implemented:
 - Additional log sources (Loki, remote syslog, AWS CloudWatch)
 - Additional LLM providers (Anthropic, Ollama)
 - Persistent event storage (SQLite/JSONL)
-- Notification integrations (Slack, Discord)
+- Additional notification integrations (Slack, Discord)
 - Scheduling daemon mode
