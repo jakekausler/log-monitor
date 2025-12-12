@@ -50,13 +50,28 @@ src/log_monitor/
 ### Processing Pipeline
 1. **Parser**: Reconstructs multi-line logs using timestamp detection
    - Handles ANSI color codes (strips them)
-   - Supports multiple timestamp formats (Docker ISO, space-separated)
-   - Extracts log levels from various positions in the line
+   - Supports multiple timestamp formats:
+     - Docker ISO: `2025-11-29T10:00:00.000000000Z`
+     - Space-separated: `2025-11-29 10:00:00.000`
+     - Plex: `Nov 30, 2025 09:29:22.949`
+     - Apache CLF: `[30/Nov/2025:21:26:44 +0000]`
+     - Syslog: `Nov 30 10:00:00`
+   - Extracts log levels using 8 pattern strategies:
+     - Level at start: `ERROR some message`
+     - After timestamp: `2025-11-29 18:57:13 ERROR ...`
+     - Bracket timestamp: `[2025-11-29 00:01:53] warning: ...`
+     - PostgreSQL: `2025-11-29 12:00:00.000 UTC [123] LOG: ...`
+     - RFC3339: `2025-11-29T21:28:46Z WARN [module]`
+     - Node-RED style: `30 Nov 12:00:00 - [warn] ...`
+     - Module format: `detector.motion WARNING: ...`
+     - Fallback: level anywhere in line
 2. **Episode Builder**: Groups related events by container and time proximity
 3. **Filter**: Episode-aware filtering that keeps entire episodes if they contain important events
    - Preserves INFO context around errors
    - `apply()` for event-level filtering, `apply_to_episodes()` for episode-level
+   - `strip_excluded` parameter removes noisy events from kept episodes (default: true)
    - Supports keyword-based importance detection for logs without recognized levels
+   - Keywords are also checked in message content even when level is recognized
 4. **Deduplicator**: Groups duplicate episodes to reduce LLM API calls
    - Signature based on container + first event message
    - Grouped episodes show occurrence count and time range
@@ -92,8 +107,9 @@ Reads logs from files matching glob patterns with optional exclude patterns.
 **Features:**
 - Supports glob patterns (e.g., `/var/log/nginx/*.log`, `/var/log/**/*.log`)
 - Exclude patterns to filter out unwanted files (e.g., `*access*`)
-- Multiple timestamp format detection
+- Multiple timestamp format detection (ISO, Plex, Apache CLF, syslog)
 - Time-based filtering
+- Skips non-timestamped lines (prevents stack trace bloat)
 
 **Configuration:**
 ```yaml
@@ -373,6 +389,43 @@ This allows you to:
 - Share a common config with team-specific secrets
 
 Configuration is loaded in `config.py` and validated on startup.
+
+## CLI Options
+
+The `analyze` command supports these options:
+
+| Option | Description |
+|--------|-------------|
+| `--start` | Start time (ISO, "yesterday", or natural language) |
+| `--end` | End time (defaults to now) |
+| `--containers` | Comma-separated container names to include |
+| `--config` | Path to config file (default: `config.yaml`) |
+| `--env` | Path to .env file (default: `.env`) |
+| `-v, --verbose` | Enable verbose logging |
+| `--dry-run` | Preview without LLM calls, show cost estimate |
+| `--episode-limit` | Limit episodes processed (for testing) |
+| `--format` | Output format: `markdown` or `json` |
+| `--email` | Send report via email after generation |
+| `--dump-episodes` | Dump episodes as JSONL (skips LLM). Use `-` for stdout |
+
+### Dump Episodes Mode
+
+The `--dump-episodes` option outputs all processed episodes as JSONL without making LLM calls. Useful for debugging, external analysis, or piping to other tools:
+
+```bash
+# Dump to file
+uv run log-monitor analyze --dump-episodes episodes.jsonl
+
+# Dump to stdout
+uv run log-monitor analyze --dump-episodes - | jq '.container'
+```
+
+Each line is a JSON object with:
+- `container`: Source container/service name
+- `occurrence_count`: Number of times this episode occurred (if deduplicated)
+- `first_occurrence`, `last_occurrence`: Timestamps
+- `event_count`: Number of events in episode
+- `events`: Array of `{timestamp, level, message}`
 
 ## Error Handling
 

@@ -1,19 +1,21 @@
 # Log Monitor
 
-A CLI tool for analyzing homelab Docker logs with LLM-powered summaries.
+A CLI tool for aggregating and summarizing logs from Docker, files, journald, and syslog using LLM.
 
-Log Monitor fetches container logs, processes them into meaningful episodes, and uses OpenAI's GPT models to generate intelligent daily summaries highlighting incidents, warnings, and system health.
+Log Monitor fetches logs from multiple sources, processes them into meaningful episodes, and uses OpenAI's GPT models to generate intelligent daily summaries highlighting incidents, warnings, and system health.
 
 ## Features
 
-- **Docker Log Collection**: Fetches logs from Docker containers with time-based filtering
+- **Multiple Log Sources**: Docker containers, file globs, journald, and syslog (auth, cron, kernel)
 - **Multi-line Reconstruction**: Correctly handles stack traces and JSON payloads
 - **Smart Filtering**: Filter by log level, exclude noise patterns, and keyword-based importance detection
 - **Context-Aware Episode Filtering**: Keeps entire episodes containing important events, preserving surrounding INFO logs for context
-- **Episode Grouping**: Groups related log events for coherent analysis
+- **Episode Deduplication**: Groups duplicate episodes to reduce noise and LLM costs
 - **LLM Summarization**: Two-pass summarization (chunk → daily) for comprehensive reports
+- **Multiple Output Formats**: Markdown or JSON reports, with optional email delivery
 - **Dry Run Mode**: Preview what would be sent to the LLM with cost estimates
-- **Extensible Architecture**: Ready for additional log sources and LLM providers
+- **Episode Export**: Dump episodes as JSONL for external analysis
+- **Extensible Architecture**: Abstract interfaces for adding log sources and LLM providers
 
 ## Installation
 
@@ -21,7 +23,7 @@ Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/log-monitor.git
+git clone https://github.com/jakekausler/log-monitor.git
 cd log-monitor
 
 # Install dependencies
@@ -157,6 +159,41 @@ uv run log-monitor analyze --episode-limit 1
 uv run log-monitor analyze --episode-limit 1 --dry-run
 ```
 
+### Export Episodes (Skip LLM)
+
+Export processed episodes as JSONL for external analysis:
+
+```bash
+# Dump to file
+uv run log-monitor analyze --dump-episodes episodes.jsonl
+
+# Dump to stdout and pipe to jq
+uv run log-monitor analyze --dump-episodes - | jq '.container'
+```
+
+### Output Formats
+
+```bash
+# Markdown (default)
+uv run log-monitor analyze --format markdown
+
+# JSON (machine-readable)
+uv run log-monitor analyze --format json
+
+# Send via email (markdown only)
+uv run log-monitor analyze --email
+```
+
+### Custom Config/Env Files
+
+```bash
+# Use custom config file
+uv run log-monitor analyze --config /path/to/config.yaml
+
+# Use custom .env file
+uv run log-monitor analyze --env /path/to/.env
+```
+
 ### Configuration Commands
 
 ```bash
@@ -189,18 +226,21 @@ Each summary includes:
 ## Architecture
 
 ```
-Raw Docker Logs
+Log Sources (Docker, Files, Journald, Syslog)
     ↓
 Parse & Reconstruct Multi-line Events
 (handles ANSI colors, multiple timestamp formats)
     ↓
 Group into Episodes
-(by container + time proximity)
+(by source + time proximity)
     ↓
 Filter Episodes
 (keep entire episode if any event is important:
  WARN/ERROR level or matches importance keywords,
  preserving INFO context around errors)
+    ↓
+Deduplicate Episodes
+(group identical episodes, track occurrence count)
     ↓
 Chunk for Token Limits
     ↓
@@ -208,7 +248,7 @@ LLM: Summarize Each Chunk
     ↓
 LLM: Create Daily Summary
     ↓
-Markdown Report
+Output (Markdown/JSON file, Email)
 ```
 
 ### Context-Aware Filtering
