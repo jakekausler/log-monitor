@@ -15,16 +15,70 @@ DOCKER_TIMESTAMP_PATTERN = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.?
 # Alternative timestamp format: 2025-11-29 10:00:00.000 (space-separated, used by some apps)
 ALT_TIMESTAMP_PATTERN = re.compile(r"^(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.?\d*)\s*(.*)")
 
-# Log level patterns - matches level at start
-LOG_LEVEL_PATTERN = re.compile(
-    r"^(DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\b\s*(.*)",
+# Plex format: Nov 30, 2025 09:29:22.949 (with comma and optional milliseconds)
+PLEX_TIMESTAMP_PATTERN = re.compile(r"^([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s*(.*)")
+
+# Apache CLF format: [30/Nov/2025:21:26:44 +0000] or with IP prefix
+# Matches: "[timestamp]" or "IP - - [timestamp]"
+APACHE_CLF_PATTERN = re.compile(
+    r"^(?:\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\s+-\s+-\s+)?"
+    r"\[(\d{1,2}/[A-Z][a-z]{2}/\d{4}:\d{2}:\d{2}:\d{2}\s*[+-]?\d{4}?)\]\s*(.*)"
+)
+
+# Standard log levels to detect
+LOG_LEVELS = r"DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL|WRN|ERR|LOG"
+
+# Log level patterns - multiple formats supported
+# Each pattern returns (level, message) groups
+
+# Pattern 1: Level at start of line (e.g., "ERROR some message")
+LOG_LEVEL_START_PATTERN = re.compile(
+    rf"^({LOG_LEVELS})\b[:\s]*\s*(.*)",
     re.IGNORECASE,
 )
 
-# Log level after timestamp pattern (e.g., "2025-11-29 18:57:13.734 ERROR (MainThread)")
+# Pattern 2: Level after timestamp (e.g., "2025-11-29 18:57:13.734 ERROR (MainThread)")
 LOG_LEVEL_AFTER_TS_PATTERN = re.compile(
-    r"^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.?\d*\s+"
-    r"(DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\b\s*(.*)",
+    rf"^\d{{4}}-\d{{2}}-\d{{2}}\s+\d{{2}}:\d{{2}}:\d{{2}}\.?\d*\s+"
+    rf"({LOG_LEVELS})\b\s*(.*)",
+    re.IGNORECASE,
+)
+
+# Pattern 3: [timestamp] level: format (e.g., "[2025-11-29 00:01:53] warning: z2m:")
+# Used by zigbee2mqtt, frigate, and others
+LOG_LEVEL_BRACKET_TS_PATTERN = re.compile(
+    rf"^\[\d{{4}}-\d{{2}}-\d{{2}}\s+\d{{2}}:\d{{2}}:\d{{2}}\]\s*({LOG_LEVELS})\b[:\s]*\s*(.*)",
+    re.IGNORECASE,
+)
+
+# Pattern 4: Level anywhere in line with word boundary (fallback)
+# Captures level and everything after it
+LOG_LEVEL_ANYWHERE_PATTERN = re.compile(
+    rf"\b({LOG_LEVELS})\b[:\s]+\s*(.*)",
+    re.IGNORECASE,
+)
+
+# Pattern 5: PostgreSQL format "timestamp UTC [pid] LEVEL:"
+LOG_LEVEL_POSTGRES_PATTERN = re.compile(
+    rf"^\d{{4}}-\d{{2}}-\d{{2}}\s+\d{{2}}:\d{{2}}:\d{{2}}\.\d+\s+UTC\s+\[\d+\]\s+({LOG_LEVELS})\b[:\s]*\s*(.*)",
+    re.IGNORECASE,
+)
+
+# Pattern 6: RFC3339 timestamp then level (e.g., "2025-11-29T21:28:46Z WARN [openvpn]")
+LOG_LEVEL_RFC3339_PATTERN = re.compile(
+    rf"^\d{{4}}-\d{{2}}-\d{{2}}T\d{{2}}:\d{{2}}:\d{{2}}Z?\s+({LOG_LEVELS})\b\s*(.*)",
+    re.IGNORECASE,
+)
+
+# Pattern 7: Node-RED/Frigate style - "DD Mon HH:MM:SS - [level]"
+LOG_LEVEL_NODE_PATTERN = re.compile(
+    rf"^\d{{1,2}}\s+\w{{3}}\s+\d{{2}}:\d{{2}}:\d{{2}}\s+-\s+\[({LOG_LEVELS})\]\s*(.*)",
+    re.IGNORECASE,
+)
+
+# Pattern 8: Frigate module format - "module.name      LEVEL   : message"
+LOG_LEVEL_MODULE_PATTERN = re.compile(
+    rf"^[\w.]+\s+({LOG_LEVELS})\s*:\s*(.*)",
     re.IGNORECASE,
 )
 
@@ -58,9 +112,14 @@ class LogParser:
             clean_line = ANSI_ESCAPE_PATTERN.sub("", line)
 
             # Try to match timestamp (indicates new log entry)
+            # Try patterns in order of specificity
             ts_match = DOCKER_TIMESTAMP_PATTERN.match(clean_line)
             if not ts_match:
                 ts_match = ALT_TIMESTAMP_PATTERN.match(clean_line)
+            if not ts_match:
+                ts_match = PLEX_TIMESTAMP_PATTERN.match(clean_line)
+            if not ts_match:
+                ts_match = APACHE_CLF_PATTERN.match(clean_line)
 
             if ts_match:
                 # Save previous event if exists
@@ -98,11 +157,45 @@ class LogParser:
         return events
 
     def _parse_timestamp(self, ts_str: str) -> datetime:
-        """Parse Docker timestamp string to datetime."""
-        # Handle nanosecond precision by truncating
+        """Parse timestamp string to datetime.
+
+        Supports multiple formats:
+        - Docker: 2025-11-29T10:00:00.000000000Z
+        - Space-separated: 2025-11-29 10:00:00.000
+        - Plex: Nov 30, 2025 09:29:22.949
+        - Apache CLF: 30/Nov/2025:21:26:44 +0000
+        """
+        ts_str = ts_str.strip()
+
+        # Try Plex format first: Nov 30, 2025 09:29:22.949
+        if "," in ts_str and "/" not in ts_str:
+            try:
+                dt = datetime.strptime(ts_str, "%b %d, %Y %H:%M:%S.%f")
+                return dt.replace(tzinfo=UTC)
+            except ValueError:
+                pass
+            try:
+                dt = datetime.strptime(ts_str, "%b %d, %Y %H:%M:%S")
+                return dt.replace(tzinfo=UTC)
+            except ValueError:
+                pass
+
+        # Try Apache CLF format: 30/Nov/2025:21:26:44 +0000
+        if "/" in ts_str and ":" in ts_str:
+            try:
+                dt = datetime.strptime(ts_str, "%d/%b/%Y:%H:%M:%S %z")
+                return dt
+            except ValueError:
+                pass
+            try:
+                dt = datetime.strptime(ts_str, "%d/%b/%Y:%H:%M:%S")
+                return dt.replace(tzinfo=UTC)
+            except ValueError:
+                pass
+
+        # Handle Docker/ISO nanosecond precision by truncating
         # Docker: 2025-11-29T10:00:00.000000000Z
         # Alt:    2025-11-29 10:00:00.000
-        ts_str = ts_str.strip()
 
         # Convert space-separated to ISO format
         if " " in ts_str and "T" not in ts_str:
@@ -129,20 +222,9 @@ class LogParser:
         """Convert accumulated event data into LogEvent."""
         remainder = event_data["remainder"]
 
-        # Try to extract log level - first at start of line
-        level_match = LOG_LEVEL_PATTERN.match(remainder)
-        if level_match:
-            level = level_match.group(1).upper()
-            message = level_match.group(2)
-        else:
-            # Try pattern with timestamp prefix (e.g., "2025-11-29 18:57:13.734 ERROR ...")
-            level_match = LOG_LEVEL_AFTER_TS_PATTERN.match(remainder)
-            if level_match:
-                level = level_match.group(1).upper()
-                message = level_match.group(2)
-            else:
-                level = "INFO"
-                message = remainder
+        # Try multiple patterns to extract log level
+        # Order matters: more specific patterns first, then fallbacks
+        level, message = self._extract_level(remainder)
 
         # Include continuation lines in message
         if len(event_data["raw_lines"]) > 1:
@@ -156,3 +238,47 @@ class LogParser:
             message=message,
             raw_lines=event_data["raw_lines"],
         )
+
+    def _extract_level(self, text: str) -> tuple[str, str]:
+        """Extract log level from text using multiple pattern strategies.
+
+        Args:
+            text: The log line remainder (after Docker timestamp stripped).
+
+        Returns:
+            Tuple of (level, message). Level defaults to "UNKNOWN" if not found.
+        """
+        # Try patterns in order of specificity
+        patterns = [
+            # Most specific formats first
+            LOG_LEVEL_BRACKET_TS_PATTERN,  # [timestamp] level:
+            LOG_LEVEL_POSTGRES_PATTERN,     # PostgreSQL format
+            LOG_LEVEL_RFC3339_PATTERN,      # RFC3339 timestamp + level
+            LOG_LEVEL_NODE_PATTERN,         # Node-RED style
+            LOG_LEVEL_AFTER_TS_PATTERN,     # timestamp level
+            LOG_LEVEL_MODULE_PATTERN,       # module.name LEVEL:
+            LOG_LEVEL_START_PATTERN,        # Level at start
+            LOG_LEVEL_ANYWHERE_PATTERN,     # Level anywhere (fallback)
+        ]
+
+        for pattern in patterns:
+            match = pattern.search(text) if pattern == LOG_LEVEL_ANYWHERE_PATTERN else pattern.match(text)
+            if match:
+                level = self._normalize_level(match.group(1))
+                message = match.group(2) if match.lastindex >= 2 else text
+                return level, message
+
+        # No level found - return UNKNOWN so filter can use keyword matching
+        return "UNKNOWN", text
+
+    def _normalize_level(self, level: str) -> str:
+        """Normalize log level to standard form."""
+        level = level.upper()
+        # Map abbreviations and variants to standard levels
+        level_map = {
+            "WRN": "WARNING",
+            "WARN": "WARNING",
+            "ERR": "ERROR",
+            "LOG": "INFO",  # PostgreSQL LOG is informational
+        }
+        return level_map.get(level, level)

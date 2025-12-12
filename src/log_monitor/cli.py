@@ -94,6 +94,11 @@ def cli() -> None:
     is_flag=True,
     help="Send report via email (requires email config).",
 )
+@click.option(
+    "--dump-episodes",
+    type=click.Path(path_type=Path),
+    help="Dump episodes as JSONL to file (skips LLM). Use '-' for stdout.",
+)
 def analyze(
     start: str | None,
     end: str | None,
@@ -105,6 +110,7 @@ def analyze(
     episode_limit: int | None,
     output_format: str | None,
     send_email: bool,
+    dump_episodes: Path | None,
 ) -> None:
     """Analyze Docker logs and generate summary.
 
@@ -245,6 +251,11 @@ def analyze(
         # Count events in deduplicated episodes for reporting
         filtered_events = [e for ep in deduplicated_episodes for e in ep.events]
         logger.info("Total events in deduplicated episodes: %d", len(filtered_events))
+
+        # Dump episodes mode - output JSONL without LLM
+        if dump_episodes:
+            _dump_episodes_jsonl(deduplicated_episodes, dump_episodes)
+            return
 
         logger.info("Chunking episodes...")
         chunks = chunker.chunk_deduplicated(deduplicated_episodes)
@@ -435,6 +446,47 @@ def _print_dry_run_output(
 
     click.echo()
     click.echo("To run the full analysis, remove the --dry-run flag.")
+
+
+def _dump_episodes_jsonl(
+    episodes: list,
+    output_path: Path,
+) -> None:
+    """Dump episodes as JSONL for analysis.
+
+    Args:
+        episodes: List of DeduplicatedEpisode objects.
+        output_path: Path to write JSONL file, or Path('-') for stdout.
+    """
+    import json
+
+    def episode_to_dict(ep) -> dict:
+        """Convert a DeduplicatedEpisode to a dict."""
+        return {
+            "container": ep.container,
+            "occurrence_count": ep.occurrence_count,
+            "first_occurrence": ep.first_occurrence.isoformat(),
+            "last_occurrence": ep.last_occurrence.isoformat(),
+            "event_count": len(ep.events),
+            "events": [
+                {
+                    "timestamp": e.timestamp.isoformat(),
+                    "level": e.level,
+                    "message": e.message,
+                }
+                for e in ep.events
+            ],
+        }
+
+    # Write to stdout or file
+    if str(output_path) == "-":
+        for ep in episodes:
+            click.echo(json.dumps(episode_to_dict(ep)))
+    else:
+        with open(output_path, "w") as f:
+            for ep in episodes:
+                f.write(json.dumps(episode_to_dict(ep)) + "\n")
+        click.echo(f"Dumped {len(episodes)} episodes to: {output_path}", err=True)
 
 
 def parse_time_window(

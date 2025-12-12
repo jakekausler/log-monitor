@@ -19,6 +19,12 @@ TIMESTAMP_PATTERNS = [
     r'^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?)',
     # Syslog format: Nov 30 10:30:00
     r'^([A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})',
+    # Plex format: Nov 30, 2025 09:29:22.949 (with comma and optional milliseconds)
+    r'^([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?)',
+    # Apache CLF format: [30/Nov/2025:21:26:44 +0000] - capture content inside brackets
+    r'^\[(\d{1,2}/[A-Z][a-z]{2}/\d{4}:\d{2}:\d{2}:\d{2}\s*[+-]?\d{4}?)\]',
+    # IP prefix with Apache CLF: 192.168.1.1 - - [30/Nov/2025:21:26:44 +0000]
+    r'^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\s+-\s+-\s+\[(\d{1,2}/[A-Z][a-z]{2}/\d{4}:\d{2}:\d{2}:\d{2}\s*[+-]?\d{4}?)\]',
 ]
 
 
@@ -120,8 +126,9 @@ class FileLogSource(LogSource):
 
                 timestamp = self._extract_timestamp(line)
                 if timestamp is None:
-                    # Can't parse timestamp, include line anyway
-                    results.append((name, line))
+                    # Skip lines without timestamps (continuation lines)
+                    # This prevents massive token usage from stack traces
+                    continue
                 elif start_time <= timestamp <= end_time:
                     results.append((name, line))
 
@@ -155,10 +162,47 @@ class FileLogSource(LogSource):
         except ValueError:
             pass
 
+        # Try space-separated format with milliseconds
+        try:
+            dt = datetime.strptime(ts_str, "%Y-%m-%d %H:%M:%S.%f")
+            return dt.replace(tzinfo=UTC)
+        except ValueError:
+            pass
+
         # Try syslog format (assume current year)
         try:
             current_year = datetime.now().year
             dt = datetime.strptime(f"{current_year} {ts_str}", "%Y %b %d %H:%M:%S")
+            return dt.replace(tzinfo=UTC)
+        except ValueError:
+            pass
+
+        # Try Plex format: Nov 30, 2025 09:29:22 or Nov 30, 2025 09:29:22.949
+        try:
+            # Try with milliseconds first
+            dt = datetime.strptime(ts_str, "%b %d, %Y %H:%M:%S.%f")
+            return dt.replace(tzinfo=UTC)
+        except ValueError:
+            pass
+
+        try:
+            # Without milliseconds
+            dt = datetime.strptime(ts_str, "%b %d, %Y %H:%M:%S")
+            return dt.replace(tzinfo=UTC)
+        except ValueError:
+            pass
+
+        # Try Apache CLF format: 30/Nov/2025:21:26:44 +0000 or 30/Nov/2025:21:26:44
+        try:
+            # With timezone
+            dt = datetime.strptime(ts_str.strip(), "%d/%b/%Y:%H:%M:%S %z")
+            return dt
+        except ValueError:
+            pass
+
+        try:
+            # Without timezone
+            dt = datetime.strptime(ts_str.strip(), "%d/%b/%Y:%H:%M:%S")
             return dt.replace(tzinfo=UTC)
         except ValueError:
             pass

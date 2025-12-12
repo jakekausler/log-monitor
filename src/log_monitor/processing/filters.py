@@ -6,6 +6,7 @@ from log_monitor.config import FiltersConfig
 from log_monitor.models import Episode, LogEvent
 
 # Log level hierarchy (higher number = more severe)
+# UNKNOWN is not in hierarchy - will trigger keyword-based filtering
 LEVEL_HIERARCHY = {
     "DEBUG": 0,
     "INFO": 1,
@@ -14,6 +15,7 @@ LEVEL_HIERARCHY = {
     "ERROR": 3,
     "FATAL": 4,
     "CRITICAL": 4,
+    # Note: "UNKNOWN" intentionally NOT included - triggers keyword matching
 }
 
 
@@ -58,7 +60,9 @@ class LogFilter:
         """
         return [e for e in events if self._should_keep(e)]
 
-    def apply_to_episodes(self, episodes: list[Episode]) -> list[Episode]:
+    def apply_to_episodes(
+        self, episodes: list[Episode], strip_excluded: bool = True
+    ) -> list[Episode]:
         """Filter episodes, keeping entire episode if any event is important.
 
         This provides context around warnings/errors by preserving
@@ -66,11 +70,54 @@ class LogFilter:
 
         Args:
             episodes: List of episodes to filter.
+            strip_excluded: If True, remove events matching exclude patterns
+                from kept episodes (reduces noise in context).
 
         Returns:
             Episodes containing at least one important event.
         """
-        return [ep for ep in episodes if self._episode_has_important_event(ep)]
+        kept = [ep for ep in episodes if self._episode_has_important_event(ep)]
+
+        if strip_excluded:
+            kept = self._strip_excluded_events(kept)
+
+        return kept
+
+    def _strip_excluded_events(self, episodes: list[Episode]) -> list[Episode]:
+        """Remove events matching exclude patterns from episodes.
+
+        This filters out noisy context (like MQTT publish messages) while
+        keeping the important events that caused the episode to be retained.
+
+        Args:
+            episodes: Episodes to filter.
+
+        Returns:
+            Episodes with excluded events removed.
+        """
+        result = []
+        for ep in episodes:
+            filtered_events = [
+                e for e in ep.events if not self._matches_exclude_pattern(e)
+            ]
+            # Only keep episode if it still has events
+            if filtered_events:
+                result.append(
+                    Episode(
+                        container=ep.container,
+                        events=filtered_events,
+                        start_time=ep.start_time,
+                        end_time=ep.end_time,
+                    )
+                )
+        return result
+
+    def _matches_exclude_pattern(self, event: LogEvent) -> bool:
+        """Check if event matches any exclude pattern."""
+        for pattern in self.exclude_patterns:
+            if pattern.search(event.message):
+                return True
+        return False
 
     def _episode_has_important_event(self, episode: Episode) -> bool:
         """Check if episode contains at least one event meeting filter criteria."""
@@ -84,7 +131,10 @@ class LogFilter:
 
         An event is important if:
         1. It has a recognized log level >= min_level, OR
-        2. It has an unknown log level but contains an importance keyword
+        2. It contains an importance keyword in the message (regardless of level)
+
+        This ensures logs like zigbee2mqtt's "[timestamp] warning: message" are
+        caught even if parsed as INFO, because "warning" appears in the message.
 
         Note: Exclude patterns still apply - we don't want noisy errors.
         """
@@ -93,19 +143,23 @@ class LogFilter:
             if pattern.search(event.message):
                 return False
 
-        # Check if level is recognized
+        # Check if level is recognized and meets threshold
         level_upper = event.level.upper()
         event_level = LEVEL_HIERARCHY.get(level_upper, None)
 
-        if event_level is not None:
-            # Known level - use level hierarchy
-            return event_level >= self.min_level_value
-        else:
-            # Unknown level - check for importance keywords
-            for pattern in self.importance_patterns:
-                if pattern.search(event.message):
-                    return True
-            return False
+        if event_level is not None and event_level >= self.min_level_value:
+            # Known level meets threshold - definitely important
+            return True
+
+        # Check for importance keywords in message
+        # This catches cases where:
+        # - Level is below threshold but message contains "error", "warning", etc.
+        # - Level is UNKNOWN and message contains important keywords
+        for pattern in self.importance_patterns:
+            if pattern.search(event.message):
+                return True
+
+        return False
 
     def _should_keep(self, event: LogEvent) -> bool:
         """Check if event passes all filters.
